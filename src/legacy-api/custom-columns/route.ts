@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Column display name is required." }, { status: 400 });
     }
 
-    const validTypes = ["TEXT", "NUMBER", "DATE", "SELECT"];
+    const validTypes = ["TEXT", "NUMBER", "DATE", "SELECT", "CONFIG"];
     const colType = typeof type === "string" ? type.toUpperCase() : "TEXT";
     if (!validTypes.includes(colType)) {
       return NextResponse.json({ error: "Invalid column type." }, { status: 400 });
@@ -65,6 +65,11 @@ export async function POST(req: NextRequest) {
         }
         optionsStr = JSON.stringify(parsedOptions);
       }
+    } else if (colType === "CONFIG") {
+      if (!options || typeof options !== "object" || Array.isArray(options)) {
+        return NextResponse.json({ error: "Configuration options are invalid." }, { status: 400 });
+      }
+      optionsStr = JSON.stringify(options);
     }
 
     const column = await prisma.customColumn.upsert({

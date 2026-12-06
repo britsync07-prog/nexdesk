@@ -1,6 +1,6 @@
 import { prisma } from "./prisma";
 
-export type SuggestionField = "factoryName" | "location" | "personName";
+export type SuggestionField = "factoryName" | "supplier" | "location" | "personName";
 
 export interface SuggestionResult {
   value: string;
@@ -41,6 +41,13 @@ export async function getHistoricalSuggestions(
       take: 200,
     });
     rawValues = records.map((r) => ({ value: r.factoryName.trim() }));
+  } else if (field === "supplier") {
+    const records = await prisma.shiftRecord.findMany({
+      where: { userId, supplier: { not: null } },
+      select: { supplier: true },
+      take: 200,
+    });
+    rawValues = records.flatMap((r) => r.supplier?.trim() ? [{ value: r.supplier.trim() }] : []);
   } else if (field === "location") {
     const records = await prisma.shiftRecord.findMany({
       where: { userId, location: { not: "" } },

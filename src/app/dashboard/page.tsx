@@ -51,7 +51,7 @@ export default function DashboardPage() {
               <h1 className="mt-1 text-[28px] font-semibold tracking-[-0.035em] text-[#131416]">Shift desk</h1>
               <p className="mt-2 text-sm text-[#5d5f60]">
                 {totalRecords
-                  ? `${totalRecords} logged shifts with ${summary.personnel} people recorded.`
+                  ? `${totalRecords} logged shifts with ${summary.personnel} workers assigned.`
                   : "Start the shift history with the first record."}
               </p>
             </div>
@@ -66,7 +66,7 @@ export default function DashboardPage() {
           <section aria-label="Record totals" className="grid divide-y divide-[#e8eaec] overflow-hidden rounded-lg border border-[#e8eaec] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
             {[
               ["Logged shifts", totalRecords],
-              ["Personnel", summary.personnel],
+              ["Workers", summary.personnel],
             ].map(([label, value]) => (
               <div key={String(label)} className="px-5 py-4">
                 <p className="text-sm text-[#5d5f60]">{label}</p>

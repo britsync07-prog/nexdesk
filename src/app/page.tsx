@@ -45,7 +45,7 @@ export default function HomePage() {
               </div>
               <div className="mt-8 grid grid-cols-2 gap-x-6 gap-y-5 text-sm">
                 <div><p className="text-[#718078]">Supervisor</p><p className="mt-1 font-medium">Add a name</p></div>
-                <div><p className="text-[#718078]">Personnel</p><p className="mt-1 font-medium">1–20 workers</p></div>
+                <div><p className="text-[#718078]">Workers</p><p className="mt-1 font-medium">1–20 workers</p></div>
                 <div><p className="text-[#718078]">Location</p><p className="mt-1 font-medium">Factory section</p></div>
                 <div><p className="text-[#718078]">Destination</p><p className="mt-1 font-medium">Google Sheets</p></div>
               </div>

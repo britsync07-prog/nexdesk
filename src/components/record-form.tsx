@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { PersonCounter } from "./person-counter";
 import { AutocompleteInput } from "./autocomplete-input";
 import { CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
-import { LOCATIONS, WORKERS_BY_LOCATION } from "@/lib/workforce";
+import { ALL_WORKERS, DEFAULT_SUPPLIERS } from "@/lib/workforce";
 
 interface CustomColumnDef {
   id: string;
@@ -21,6 +21,7 @@ interface RecordFormProps {
     id: string;
     dateStr: string;
     factoryName: string;
+    supplier?: string | null;
     location: string;
     personsCount: number;
     remarks?: string | null;
@@ -30,14 +31,40 @@ interface RecordFormProps {
   onSuccess?: (recordId: string) => void;
 }
 
+const LAST_ENTRY_DATE_KEY = "nexdesk:last-entry-date";
+
+function localDateString() {
+  const date = new Date();
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function defaultEntryDate(initialDate?: string) {
+  if (initialDate) return initialDate;
+  const today = localDateString();
+  if (typeof window === "undefined") return today;
+
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(LAST_ENTRY_DATE_KEY) || "null");
+    if (stored?.selectedOn === today && /^\d{4}-\d{2}-\d{2}$/.test(stored?.dateStr || "")) {
+      return stored.dateStr;
+    }
+    window.localStorage.removeItem(LAST_ENTRY_DATE_KEY);
+  } catch {
+    window.localStorage.removeItem(LAST_ENTRY_DATE_KEY);
+  }
+  return today;
+}
+
 export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   const router = useRouter();
 
   // Predefined fields
-  const todayStr = new Date().toISOString().split("T")[0];
-  const [dateStr, setDateStr] = useState(initialRecord?.dateStr || todayStr);
+  const [dateStr, setDateStr] = useState(() => defaultEntryDate(initialRecord?.dateStr));
   const [factoryName, setFactoryName] = useState(initialRecord?.factoryName || "");
-  const [location, setLocation] = useState(initialRecord?.location || "");
+  const [supplier, setSupplier] = useState(initialRecord?.supplier || "");
   const [personsCount, setPersonsCount] = useState<number>(initialRecord?.personsCount || 1);
   const [remarks, setRemarks] = useState(initialRecord?.remarks || "");
 
@@ -53,9 +80,11 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     }
     return arr;
   });
+  const [workerOptions, setWorkerOptions] = useState<string[]>([...ALL_WORKERS]);
+  const [supplierOptions, setSupplierOptions] = useState<string[]>([...DEFAULT_SUPPLIERS]);
   const [otherWorkerIndexes, setOtherWorkerIndexes] = useState<Set<number>>(() => new Set(
     (initialRecord?.persons || []).flatMap((person, index) =>
-      person.name !== "Hajira" && !(WORKERS_BY_LOCATION[initialRecord?.location as keyof typeof WORKERS_BY_LOCATION] || []).includes(person.name as never) ? [index] : [],
+      !ALL_WORKERS.includes(person.name as (typeof ALL_WORKERS)[number]) ? [index] : [],
     ),
   ));
   // Custom Columns & Values
@@ -77,8 +106,55 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Load custom columns for this user
-  useEffect(() => { fetchCustomColumns(); }, []);
+  // Load custom columns and the saved worker roster for this user.
+  useEffect(() => {
+    async function loadFormOptions() {
+      try {
+        const res = await fetch("/api/custom-columns");
+        if (res.ok) {
+          const data = await res.json();
+          const columns = data.columns || [];
+          const employeeColumn = columns.find((column: CustomColumnDef) => column.key === "employee_list");
+          const supplierColumn = columns.find((column: CustomColumnDef) => column.key === "supplier_list");
+          if (employeeColumn?.options) {
+            try {
+              const savedWorkers = JSON.parse(employeeColumn.options);
+              if (Array.isArray(savedWorkers)) {
+                const normalizedWorkers = Array.from(new Set(savedWorkers
+                  .filter((worker): worker is string => typeof worker === "string" && Boolean(worker.trim()))
+                  .map((worker) => worker.trim())));
+                setWorkerOptions(normalizedWorkers);
+                setOtherWorkerIndexes(new Set(
+                  (initialRecord?.persons || []).flatMap((person) => !normalizedWorkers.includes(person.name) ? [person.personIndex - 1] : []),
+                ));
+              }
+            } catch {
+              setWorkerOptions([...ALL_WORKERS]);
+            }
+          }
+          if (supplierColumn?.options) {
+            try {
+              const savedSuppliers = JSON.parse(supplierColumn.options);
+              if (Array.isArray(savedSuppliers)) {
+                setSupplierOptions(Array.from(new Set(savedSuppliers
+                  .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
+                  .map((item) => item.trim()))));
+              }
+            } catch {
+              setSupplierOptions([...DEFAULT_SUPPLIERS]);
+            }
+          } else {
+            setSupplierOptions([...DEFAULT_SUPPLIERS]);
+          }
+          setCustomColumns(columns.filter((column: CustomColumnDef) => !["employee_list", "supplier_list", "attendance_colors", "factory_list", "location_section_list"].includes(column.key)));
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    void loadFormOptions();
+  }, [initialRecord?.persons]);
 
   useEffect(() => {
     if (!dateStr) return;
@@ -94,25 +170,24 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
       .catch(() => setUnavailableEmployees(new Set()));
   }, [dateStr, initialRecord?.id]);
 
-  async function fetchCustomColumns() {
-    try {
-      const res = await fetch("/api/custom-columns");
-      if (res.ok) {
-        const data = await res.json();
-        const columns = data.columns || [];
-        setCustomColumns(columns.filter((column: CustomColumnDef) => !["employee_list", "factory_list", "location_section_list"].includes(column.key)));
-      }
-    } catch {
-      // ignore
-    }
-  }
-
   const handlePersonNameChange = (index: number, name: string) => {
     setPersonNames((prev) => {
       const next = [...prev];
       next[index] = name;
       return next;
     });
+  };
+  const handleDateChange = (nextDate: string) => {
+    setDateStr(nextDate);
+    if (initialRecord || !nextDate) return;
+    try {
+      window.localStorage.setItem(LAST_ENTRY_DATE_KEY, JSON.stringify({
+        dateStr: nextDate,
+        selectedOn: localDateString(),
+      }));
+    } catch {
+      // Ignore unavailable browser storage.
+    }
   };
   const handleWorkerSelectionChange = (index: number, value: string) => {
     setOtherWorkerIndexes((previous) => {
@@ -122,11 +197,6 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
       return next;
     });
     handlePersonNameChange(index, value === "__other__" ? "" : value);
-  };
-  const handleLocationChange = (nextLocation: string) => {
-    setLocation(nextLocation);
-    setPersonNames(Array(20).fill(""));
-    setOtherWorkerIndexes(new Set());
   };
   const selectedElsewhere = (index: number) => new Set(
     personNames.filter((name, currentIndex) => currentIndex !== index && name),
@@ -142,12 +212,12 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     setSuccessMessage(null);
 
     // Basic validation
-    if (!dateStr || !factoryName.trim() || !location.trim()) {
-      setErrorMessage("Please fill in all required fields (Date, Factory, Location).");
+    if (!dateStr || !factoryName.trim()) {
+      setErrorMessage("Please fill in all required fields (Date, Factory).");
       return;
     }
     if (personNames.slice(0, personsCount).some((name) => !name.trim())) {
-      setErrorMessage("Select a worker for every personnel slot.");
+      setErrorMessage("Select a worker for each required slot.");
       return;
     }
 
@@ -164,11 +234,12 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     const payload = {
       dateStr,
       factoryName: factoryName.trim(),
-      location: location.trim(),
+      supplier: supplier.trim() || null,
+      location: "",
       personsCount,
       remarks: remarks.trim() || null,
       personNames: personNames.slice(0, personsCount),
-      otherWorkerIndexes: personNames.slice(0, personsCount).flatMap((name, index) => name && !((WORKERS_BY_LOCATION[location as keyof typeof WORKERS_BY_LOCATION] || []) as readonly string[]).includes(name) && name !== "Hajira" ? [index] : []),
+      otherWorkerIndexes: personNames.slice(0, personsCount).flatMap((name, index) => name && !workerOptions.includes(name) ? [index] : []),
       customValues,
     };
 
@@ -230,7 +301,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
             id="record-date"
             type="date"
             value={dateStr}
-            onChange={(e) => setDateStr(e.target.value)}
+            onChange={(e) => handleDateChange(e.target.value)}
             required
             className="w-full rounded-md border border-[#cdced1] bg-white px-3.5 py-2.5 text-sm text-[#131416] focus:border-[#1b6c80] focus:outline-none focus:ring-2 focus:ring-[#1b6c80]/20"
           />
@@ -242,14 +313,22 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
           </label>
           <AutocompleteInput id="factoryName" field="factoryName" value={factoryName} onChange={setFactoryName} placeholder="Enter factory name" required />
         </div>
-      </div>
 
-      <div>
-        <label htmlFor="location" className="mb-1.5 block text-sm font-medium text-[#131416]">Location / Section <span className="text-red-400">*</span></label>
-        <select id="location" value={location} onChange={(e) => handleLocationChange(e.target.value)} required className="w-full rounded-md border border-[#cdced1] bg-white px-3.5 py-2.5 text-sm text-[#131416]">
-          <option value="">Select location / section</option>
-          {LOCATIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-        </select>
+        <div>
+          <label htmlFor="supplier" className="mb-1.5 block text-sm font-medium text-[#131416]">Supplier <span className="text-xs font-normal text-[#5d5f60]">(optional)</span></label>
+          <input
+            id="supplier"
+            list="supplier-options"
+            value={supplier}
+            onChange={(e) => setSupplier(e.target.value)}
+            placeholder="Select or enter supplier"
+            maxLength={200}
+            className="w-full rounded-md border border-[#cdced1] bg-white px-3.5 py-2.5 text-sm text-[#131416] focus:border-[#1b6c80] focus:outline-none focus:ring-2 focus:ring-[#1b6c80]/20"
+          />
+          <datalist id="supplier-options">
+            {supplierOptions.map((option) => <option key={option} value={option} />)}
+          </datalist>
+        </div>
       </div>
 
       <div>
@@ -257,11 +336,11 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
         <textarea id="remarks" value={remarks} onChange={(e) => setRemarks(e.target.value)} maxLength={1000} rows={3} placeholder="Add any note or remark" className="w-full rounded-md border border-[#cdced1] bg-white px-3.5 py-2.5 text-sm text-[#131416] focus:border-[#1b6c80] focus:outline-none focus:ring-2 focus:ring-[#1b6c80]/20" />
       </div>
 
-      {/* Headcount Stepper (1 to 20) */}
+      {/* Worker count (1 to 20) */}
       <div className="space-y-4 rounded-lg bg-[#f4f6f8] p-4">
         <PersonCounter value={personsCount} onChange={setPersonsCount} min={1} max={20} />
 
-        {/* Dynamically Generated Person Name Inputs */}
+        {/* Dynamically generated worker inputs */}
         <div className="space-y-3 border-t border-[#e0e4e5] pt-4">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium text-[#131416]">
@@ -277,28 +356,21 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
                   {i + 1}.
                 </span>
                 <div>
-                  {location ? (
-                    <>
-                    <select
-                      value={otherWorkerIndexes.has(i) ? "__other__" : (WORKERS_BY_LOCATION[location as keyof typeof WORKERS_BY_LOCATION] || []).includes(personNames[i] as never) || personNames[i] === "Hajira" ? personNames[i] : ""}
-                      onChange={(e) => handleWorkerSelectionChange(i, e.target.value)}
-                      className="w-full rounded-md border border-[#cdced1] bg-white px-3 py-2 text-sm text-[#131416]"
-                    >
-                      <option value="">Select worker</option>
-                      <option value="Hajira" disabled={unavailableEmployees.has("Hajira") || selectedElsewhere(i).has("Hajira")}>Hajira</option>
-                      {(WORKERS_BY_LOCATION[location as keyof typeof WORKERS_BY_LOCATION] || []).map((employee) => (
-                        <option key={employee} value={employee} disabled={unavailableEmployees.has(employee) || selectedElsewhere(i).has(employee)}>
-                          {employee}{unavailableEmployees.has(employee) ? " (already assigned today)" : ""}
-                        </option>
-                      ))}
-                      <option value="__other__">Others</option>
-                    </select>
-                    {otherWorkerIndexes.has(i) && (
-                      <input value={personNames[i] || ""} onChange={(e) => handlePersonNameChange(i, e.target.value)} placeholder="Enter worker name" className="mt-2 w-full rounded-md border border-[#cdced1] bg-white px-3 py-2 text-sm text-[#131416]" />
-                    )}
-                    </>
-                  ) : (
-                    <><select value={otherWorkerIndexes.has(i) ? "__other__" : personNames[i] === "Hajira" ? "Hajira" : ""} onChange={(e) => handleWorkerSelectionChange(i, e.target.value)} className="w-full rounded-md border border-[#cdced1] bg-white px-3 py-2 text-sm text-[#131416]"><option value="">Select worker</option><option value="Hajira">Hajira</option><option value="__other__">Others</option></select>{otherWorkerIndexes.has(i) && <input value={personNames[i] || ""} onChange={(e) => handlePersonNameChange(i, e.target.value)} placeholder="Enter worker name" className="mt-2 w-full rounded-md border border-[#cdced1] bg-white px-3 py-2 text-sm text-[#131416]" />}</>
+                  <select
+                    value={otherWorkerIndexes.has(i) ? "__other__" : workerOptions.includes(personNames[i]) ? personNames[i] : ""}
+                    onChange={(e) => handleWorkerSelectionChange(i, e.target.value)}
+                    className="w-full rounded-md border border-[#cdced1] bg-white px-3 py-2 text-sm text-[#131416]"
+                  >
+                    <option value="">Select worker</option>
+                    {workerOptions.map((employee) => (
+                      <option key={employee} value={employee} disabled={unavailableEmployees.has(employee) || selectedElsewhere(i).has(employee)}>
+                        {employee}{unavailableEmployees.has(employee) ? " (already assigned today)" : ""}
+                      </option>
+                    ))}
+                    <option value="__other__">Others</option>
+                  </select>
+                  {otherWorkerIndexes.has(i) && (
+                    <input value={personNames[i] || ""} onChange={(e) => handlePersonNameChange(i, e.target.value)} placeholder="Enter worker name" className="mt-2 w-full rounded-md border border-[#cdced1] bg-white px-3 py-2 text-sm text-[#131416]" />
                   )}
                 </div>
               </div>

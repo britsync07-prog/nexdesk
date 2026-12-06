@@ -25,7 +25,7 @@ export function PersonCounter({ value, onChange, min = 1, max = 20 }: PersonCoun
       <div className="flex items-center justify-between">
         <label className="flex items-center gap-1.5 text-sm font-medium text-[#131416]">
           <Users className="h-4 w-4 text-[#1b6c80]" />
-          <span>Personnel Headcount (1 to 20)</span>
+          <span>Number of Workers (1–20)</span>
         </label>
         <span className="rounded-md bg-[#e5f1f4] px-2 py-0.5 text-xs font-medium text-[#135464]">
           {value} {value === 1 ? "Person" : "People"}

@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import autoTable, { CellHookData } from "jspdf-autotable";
 import { WORKERS_BY_LOCATION } from "./workforce";
+import { AttendanceColors, DEFAULT_ATTENDANCE_COLORS, hexToRgb } from "./attendance-colors";
 
 export interface PDFExportRecord {
   id: string;
@@ -8,6 +9,7 @@ export interface PDFExportRecord {
   shift?: string;
   supervisedBy?: string;
   factoryName: string;
+  supplier?: string | null;
   location: string;
   personsCount: number;
   remarks?: string | null;
@@ -23,6 +25,7 @@ export interface PDFExportFilterSummary {
   shift?: string;
   supervisedBy?: string;
   factoryName?: string;
+  supplier?: string;
   location?: string;
   personName?: string;
   totalRecords: number;
@@ -44,7 +47,8 @@ export function generateShiftLogPDF(
   records: PDFExportRecord[],
   filterSummary: PDFExportFilterSummary,
   customColumns: PDFCustomColumnDef[] = [],
-  customRoster?: string[]
+  customRoster?: string[],
+  attendanceColors: AttendanceColors = DEFAULT_ATTENDANCE_COLORS,
 ): jsPDF {
   const doc = new jsPDF({
     orientation: "landscape",
@@ -54,6 +58,11 @@ export function generateShiftLogPDF(
 
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
+  const recordDates = [...new Set(records.map((record) => record.dateStr).filter(Boolean))];
+  const singleExportDate = filterSummary.date
+    || (filterSummary.startDate && filterSummary.startDate === filterSummary.endDate ? filterSummary.startDate : undefined)
+    || (recordDates.length === 1 ? recordDates[0] : undefined);
+  const isSingleDayExport = Boolean(singleExportDate);
 
   // Document Title
   doc.setFont("helvetica", "bold");
@@ -72,16 +81,17 @@ export function generateShiftLogPDF(
   doc.text(`Generated: ${nowStr} | Total Records: ${filterSummary.totalRecords}`, 14, 18);
 
   const filterTags: string[] = [];
-  if (filterSummary.startDate && filterSummary.endDate) {
+  if (singleExportDate) {
+    filterTags.push(`Date: ${singleExportDate}`);
+  } else if (filterSummary.startDate && filterSummary.endDate) {
     filterTags.push(`Range: ${filterSummary.startDate} to ${filterSummary.endDate}`);
-  } else if (filterSummary.date) {
-    filterTags.push(`Date: ${filterSummary.date}`);
   }
   if (filterSummary.shift && filterSummary.shift !== "all") filterTags.push(`Shift: ${filterSummary.shift}`);
   if (filterSummary.factoryName) filterTags.push(`Factory: ${filterSummary.factoryName}`);
+  if (filterSummary.supplier) filterTags.push(`Supplier: ${filterSummary.supplier}`);
   if (filterSummary.supervisedBy) filterTags.push(`Supervisor: ${filterSummary.supervisedBy}`);
   if (filterSummary.location) filterTags.push(`Location: ${filterSummary.location}`);
-  if (filterSummary.personName) filterTags.push(`Personnel: ${filterSummary.personName}`);
+  if (filterSummary.personName) filterTags.push(`Worker: ${filterSummary.personName}`);
 
   const criteriaText = filterTags.length > 0 ? filterTags.join("  |  ") : "All Historical Records (No filters applied)";
 
@@ -102,9 +112,9 @@ export function generateShiftLogPDF(
         : "-";
     return [
       String(index + 1),
-      record.dateStr,
+      ...(isSingleDayExport ? [] : [record.dateStr]),
       record.factoryName,
-      record.location,
+      record.supplier || "-",
       String(record.personsCount),
       formattedNames,
       record.remarks || "",
@@ -116,8 +126,8 @@ export function generateShiftLogPDF(
   autoTable(doc, {
     startY: 28,
     head: [[
-      "#", "Date", "Factory", "Location", "Persons",
-      filterSummary.personName ? "Employee" : "Personnel Names (On Duty)",
+      "#", ...(isSingleDayExport ? [] : ["Date"]), "Factory", "Supplier", "Persons",
+      filterSummary.personName ? "Worker" : "Assigned Workers",
       "Remarks",
       ...customColumns.map((col) => col.name),
     ]],
@@ -140,11 +150,11 @@ export function generateShiftLogPDF(
     },
     columnStyles: {
       0: { cellWidth: 8, halign: "center" },
-      1: { cellWidth: 20 },
-      2: { cellWidth: 36 },
-      3: { cellWidth: 26 },
-      4: { cellWidth: 16, halign: "center" },
-      5: { cellWidth: filterSummary.personName ? 34 : 56 },
+      ...(!isSingleDayExport ? { 1: { cellWidth: 20 } } : {}),
+      [isSingleDayExport ? 1 : 2]: { cellWidth: 36 },
+      [isSingleDayExport ? 2 : 3]: { cellWidth: 26 },
+      [isSingleDayExport ? 3 : 4]: { cellWidth: 16, halign: "center" },
+      [isSingleDayExport ? 4 : 5]: { cellWidth: filterSummary.personName ? 34 : 56 },
     },
     margin: { left: 14, right: 61, bottom: 18 },
   });
@@ -225,14 +235,12 @@ export function generateShiftLogPDF(
         const worker = roster[data.row.index];
         const present = isWorkerPresent(worker);
         if (present) {
-          // GREEN: Worker went to job that day / present in main table
-          data.cell.styles.textColor = [21, 128, 61];     // Strong Green (#15803d)
-          data.cell.styles.fillColor = [240, 253, 244];   // Soft Light Green (#f0fdf4)
+          data.cell.styles.textColor = hexToRgb(attendanceColors.presentText);
+          data.cell.styles.fillColor = hexToRgb(attendanceColors.presentBox);
           data.cell.styles.fontStyle = "bold";
         } else {
-          // RED: Worker did NOT go to job / absent from main table
-          data.cell.styles.textColor = [185, 28, 28];     // Strong Red (#b91c1c)
-          data.cell.styles.fillColor = [254, 242, 242];   // Soft Light Red (#fef2f2)
+          data.cell.styles.textColor = hexToRgb(attendanceColors.absentText);
+          data.cell.styles.fillColor = hexToRgb(attendanceColors.absentBox);
           data.cell.styles.fontStyle = "bold";
         }
       }
@@ -243,9 +251,9 @@ export function generateShiftLogPDF(
   const sideTableFinalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 120;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(6.5);
-  doc.setTextColor(21, 128, 61);
+  doc.setTextColor(...hexToRgb(attendanceColors.presentText));
   doc.text(`On Duty: ${presentCount}`, 239, sideTableFinalY + 4);
-  doc.setTextColor(185, 28, 28);
+  doc.setTextColor(...hexToRgb(attendanceColors.absentText));
   doc.text(`Absent: ${absentCount}`, 264, sideTableFinalY + 4);
 
   // --- Multi-page Footer Page Numbering ---

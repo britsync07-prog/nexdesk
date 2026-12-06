@@ -20,6 +20,7 @@ export const STANDARD_HEADERS = [
   "Record ID",
   "Date",
   "Factory Name",
+  "Supplier",
   "Location",
   "Persons",
   "Person Names",
@@ -102,7 +103,7 @@ export async function createDesignatedSpreadsheet(userId: string, title = "Shift
 
   // Retrieve any custom columns for this user to append to the canonical headers
   const customColumns = await prisma.customColumn.findMany({
-    where: { userId, isDeleted: false },
+    where: { userId, isDeleted: false, type: { not: "CONFIG" } },
     orderBy: { order: "asc" },
   });
 
@@ -182,7 +183,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
     if (!record) throw new Error("Record not found.");
 
     const customColumns = await prisma.customColumn.findMany({
-      where: { userId, isDeleted: false },
+      where: { userId, isDeleted: false, type: { not: "CONFIG" } },
       orderBy: { order: "asc" },
     });
 
@@ -236,6 +237,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
       "Record ID": record.id,
       "Date": record.dateStr,
       "Factory Name": record.factoryName,
+      "Supplier": record.supplier || "",
       "Location": record.location,
       "Persons": record.personsCount,
       "Person Names": personNamesStr,
@@ -359,12 +361,13 @@ export async function importFromSheet(userId: string) {
   const idCol = headerMap["record id"];
   const dateCol = headerMap["date"];
   const factoryCol = headerMap["factory name"];
+  const supplierCol = headerMap["supplier"];
   const locCol = headerMap["location"];
   const personsCol = headerMap["persons"];
   const namesCol = headerMap["person names"];
   const remarksCol = headerMap["remarks"];
   const customColumns = await prisma.customColumn.findMany({
-    where: { userId, isDeleted: false },
+    where: { userId, isDeleted: false, type: { not: "CONFIG" } },
     select: { key: true, name: true },
   });
 
@@ -377,6 +380,7 @@ export async function importFromSheet(userId: string) {
     const rowRecordId = idCol !== undefined ? String(row[idCol] || "").trim() : "";
     const rowDateStr = dateCol !== undefined ? String(row[dateCol] || "").trim() : "";
     const rowFactory = factoryCol !== undefined ? String(row[factoryCol] || "").trim() : "Factory 1";
+    const rowSupplier = supplierCol !== undefined ? String(row[supplierCol] || "").trim() : "";
     const rowLocation = locCol !== undefined ? String(row[locCol] || "").trim() : "Floor";
     const rowPersonsCount = personsCol !== undefined ? parseInt(String(row[personsCol]), 10) || 1 : 1;
     const rowNamesStr = namesCol !== undefined ? String(row[namesCol] || "").trim() : "";
@@ -427,6 +431,7 @@ export async function importFromSheet(userId: string) {
         dateStr: rowDateStr,
         date: validDate,
         factoryName: rowFactory,
+        supplier: rowSupplier || null,
         location: rowLocation,
         personsCount: Math.min(Math.max(rowPersonsCount, 1), 20),
         remarks: rowRemarks || null,

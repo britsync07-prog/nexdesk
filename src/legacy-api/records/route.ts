@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
   const startDate = searchParams.get("startDate");
   const endDate = searchParams.get("endDate");
   const factoryName = searchParams.get("factoryName");
+  const supplier = searchParams.get("supplier");
   const location = searchParams.get("location");
   const personName = searchParams.get("personName");
   const requestedLimit = Number.parseInt(searchParams.get("limit") || "100", 10);
@@ -39,6 +40,9 @@ export async function GET(req: NextRequest) {
   // Text filters (case-insensitive substring)
   if (factoryName) {
     where.factoryName = { contains: factoryName };
+  }
+  if (supplier) {
+    where.supplier = { contains: supplier };
   }
   if (location) {
     where.location = { contains: location };
@@ -93,6 +97,7 @@ export async function POST(req: NextRequest) {
         dateStr: input.dateStr,
         date: validDate,
         factoryName: input.factoryName,
+        supplier: input.supplier,
         location: input.location,
         personsCount: input.personsCount,
         remarks: input.remarks,

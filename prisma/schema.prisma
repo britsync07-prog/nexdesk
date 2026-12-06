@@ -65,6 +65,7 @@ model ShiftRecord {
   dateStr       String         // YYYY-MM-DD for zero timezone offset issues
   date          DateTime
   factoryName   String
+  supplier      String?
   location      String
   personsCount  Int            @default(1)
   remarks       String?
@@ -79,6 +80,7 @@ model ShiftRecord {
 
   @@index([userId, dateStr])
   @@index([userId, factoryName])
+  @@index([userId, supplier])
   @@index([userId, location])
 }
 

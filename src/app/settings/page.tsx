@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/header";
 import { IOSInstallGuide } from "@/components/ios-install-guide";
+import { ALL_WORKERS, DEFAULT_SUPPLIERS } from "@/lib/workforce";
+import { AttendanceColors, DEFAULT_ATTENDANCE_COLORS, normalizeAttendanceColors } from "@/lib/attendance-colors";
 import {
   User,
   FileSpreadsheet,
@@ -69,6 +71,11 @@ export default function SettingsPage() {
   const [employees, setEmployees] = useState<string[]>([]);
   const [employeeName, setEmployeeName] = useState("");
   const [isSavingEmployees, setIsSavingEmployees] = useState(false);
+  const [suppliers, setSuppliers] = useState<string[]>([...DEFAULT_SUPPLIERS]);
+  const [supplierName, setSupplierName] = useState("");
+  const [isSavingSuppliers, setIsSavingSuppliers] = useState(false);
+  const [attendanceColors, setAttendanceColors] = useState<AttendanceColors>(DEFAULT_ATTENDANCE_COLORS);
+  const [isSavingAttendanceColors, setIsSavingAttendanceColors] = useState(false);
 
   const loadSettingsData = useCallback(async () => {
     setIsLoading(true);
@@ -98,10 +105,38 @@ export default function SettingsPage() {
         const cData = await colsRes.json();
         const columns = cData.columns || [];
         const employeeColumn = columns.find((column: CustomColumnItem) => column.key === "employee_list");
+        const supplierColumn = columns.find((column: CustomColumnItem) => column.key === "supplier_list");
+        const attendanceColorsColumn = columns.find((column: CustomColumnItem) => column.key === "attendance_colors");
         if (employeeColumn?.options) {
-          try { setEmployees(JSON.parse(employeeColumn.options)); } catch { setEmployees([]); }
+          try {
+            const savedEmployees = JSON.parse(employeeColumn.options);
+            setEmployees(Array.isArray(savedEmployees) ? savedEmployees.filter((employee): employee is string => typeof employee === "string" && Boolean(employee.trim())) : [...ALL_WORKERS]);
+          } catch {
+            setEmployees([...ALL_WORKERS]);
+          }
+        } else {
+          setEmployees([...ALL_WORKERS]);
         }
-        setCustomColumns(columns.filter((column: CustomColumnItem) => !["employee_list", "factory_list", "location_section_list"].includes(column.key)));
+        if (supplierColumn?.options) {
+          try {
+            const savedSuppliers = JSON.parse(supplierColumn.options);
+            setSuppliers(Array.isArray(savedSuppliers) ? savedSuppliers.filter((supplier): supplier is string => typeof supplier === "string" && Boolean(supplier.trim())).map((supplier) => supplier.trim()) : [...DEFAULT_SUPPLIERS]);
+          } catch {
+            setSuppliers([...DEFAULT_SUPPLIERS]);
+          }
+        } else {
+          setSuppliers([...DEFAULT_SUPPLIERS]);
+        }
+        if (attendanceColorsColumn?.options) {
+          try {
+            setAttendanceColors(normalizeAttendanceColors(JSON.parse(attendanceColorsColumn.options)));
+          } catch {
+            setAttendanceColors(DEFAULT_ATTENDANCE_COLORS);
+          }
+        } else {
+          setAttendanceColors(DEFAULT_ATTENDANCE_COLORS);
+        }
+        setCustomColumns(columns.filter((column: CustomColumnItem) => !["employee_list", "supplier_list", "attendance_colors", "factory_list", "location_section_list"].includes(column.key)));
       }
     } catch {
       // ignore
@@ -200,19 +235,22 @@ export default function SettingsPage() {
     }
   };
 
-  const handleSaveEmployees = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveEmployees = async (nextEmployees: string[], successMessage: string) => {
     setIsSavingEmployees(true);
     setMessage(null);
     try {
       const res = await fetch("/api/custom-columns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "Employee List", type: "SELECT", options: employees, required: false }),
+        body: JSON.stringify({ name: "Employee List", type: "SELECT", options: nextEmployees, required: false }),
       });
       const data = await res.json();
-      setMessage(res.ok ? { type: "success", text: "Employee dropdown saved." } : { type: "error", text: data.error || "Failed to save employees" });
-      if (res.ok) await loadSettingsData();
+      if (res.ok) {
+        setEmployees(nextEmployees);
+        setMessage({ type: "success", text: successMessage });
+      } else {
+        setMessage({ type: "error", text: data.error || "Failed to save employees" });
+      }
     } catch {
       setMessage({ type: "error", text: "Failed to save employees" });
     } finally {
@@ -220,33 +258,77 @@ export default function SettingsPage() {
     }
   };
 
-  const addEmployee = () => {
+  const addEmployee = async () => {
     const name = employeeName.trim();
-    if (!name || employees.some((employee) => employee.toLowerCase() === name.toLowerCase())) return;
-    setEmployees((current) => [...current, name]);
+    if (!name) return;
+    if (employees.some((employee) => employee.toLowerCase() === name.toLowerCase())) {
+      setMessage({ type: "error", text: `Worker "${name}" is already in the list.` });
+      return;
+    }
+    if (!confirm(`Do you want to add worker "${name}"?`)) return;
+    await saveEmployees([...employees, name], `Worker "${name}" added.`);
     setEmployeeName("");
   };
 
-  const saveDropdown = async (name: string, options: string[], success: string) => {
-    setIsSavingEmployees(true);
+  const removeEmployee = async (employee: string) => {
+    if (!confirm(`Do you want to remove worker "${employee}"?`)) return;
+    await saveEmployees(employees.filter((item) => item !== employee), `Worker "${employee}" removed.`);
+  };
+
+  const saveSuppliers = async (nextSuppliers: string[], successMessage: string) => {
+    setIsSavingSuppliers(true);
     setMessage(null);
     try {
-      const res = await fetch("/api/custom-columns", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, type: "SELECT", options, required: false }) });
+      const res = await fetch("/api/custom-columns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Supplier List", type: "SELECT", options: nextSuppliers, required: false }),
+      });
       const data = await res.json();
-      setMessage(res.ok ? { type: "success", text: success } : { type: "error", text: data.error || "Failed to save dropdown" });
-      if (res.ok) await loadSettingsData();
-    } catch {
-      setMessage({ type: "error", text: "Failed to save dropdown" });
+      if (!res.ok) throw new Error(data.error || "Could not save suppliers.");
+      setSuppliers(nextSuppliers);
+      setMessage({ type: "success", text: successMessage });
+    } catch (err) {
+      setMessage({ type: "error", text: err instanceof Error ? err.message : "Could not save suppliers." });
     } finally {
-      setIsSavingEmployees(false);
+      setIsSavingSuppliers(false);
     }
   };
 
-  const addOption = (value: string, options: string[], setOptions: (options: string[]) => void, setValue: (value: string) => void) => {
-    const option = value.trim();
-    if (!option || options.some((item) => item.toLowerCase() === option.toLowerCase())) return;
-    setOptions([...options, option]);
-    setValue("");
+  const addSupplier = async () => {
+    const name = supplierName.trim();
+    if (!name) return;
+    if (suppliers.some((supplier) => supplier.toLowerCase() === name.toLowerCase())) {
+      setMessage({ type: "error", text: `Supplier "${name}" already exists.` });
+      return;
+    }
+    if (!confirm(`Do you want to add supplier "${name}"?`)) return;
+    await saveSuppliers([...suppliers, name], `Supplier "${name}" added.`);
+    setSupplierName("");
+  };
+
+  const removeSupplier = async (supplier: string) => {
+    if (!confirm(`Do you want to remove supplier "${supplier}"?`)) return;
+    await saveSuppliers(suppliers.filter((item) => item !== supplier), `Supplier "${supplier}" removed.`);
+  };
+
+  const saveAttendanceColors = async () => {
+    setIsSavingAttendanceColors(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/custom-columns", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Attendance Colors", type: "CONFIG", options: attendanceColors, required: false }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not save attendance colours.");
+      setMessage({ type: "success", text: "Attendance colours saved." });
+    } catch (err) {
+      setMessage({ type: "error", text: err instanceof Error ? err.message : "Could not save attendance colours." });
+    } finally {
+      setIsSavingAttendanceColors(false);
+    }
   };
 
   const handleDeleteColumn = async (col: CustomColumnItem) => {
@@ -425,24 +507,25 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* 3. Employee dropdown */}
+        {/* 3. Worker roster */}
         <div className="p-5 rounded-3xl bg-[#121215] border border-zinc-800 shadow-md space-y-3">
           <div className="flex items-center gap-2 text-xs font-mono uppercase text-cyan-400">
             <User className="w-4 h-4" />
-            <span>Employee Dropdown</span>
+            <span>Worker Roster</span>
           </div>
-          <p className="text-xs text-zinc-400">Add each employee. Same-date assignments become unavailable automatically.</p>
-          <form onSubmit={handleSaveEmployees} className="space-y-3">
+          <p className="text-xs text-zinc-400">Add or remove workers. Every change asks for confirmation and saves immediately.</p>
+          <div className="space-y-3">
             <div className="flex flex-col gap-2 sm:flex-row">
             <input
               type="text"
               value={employeeName}
               onChange={(e) => setEmployeeName(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addEmployee(); } }}
-              placeholder="Employee name"
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addEmployee(); } }}
+              placeholder="Worker name"
+              disabled={isSavingEmployees}
               className="min-w-0 flex-1 bg-[#18181b] border border-zinc-700 rounded-xl px-3 py-2 text-xs text-zinc-100"
             />
-            <button type="button" onClick={addEmployee} disabled={!employeeName.trim()} className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-xs disabled:opacity-50">
+            <button type="button" onClick={() => void addEmployee()} disabled={isSavingEmployees || !employeeName.trim()} className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-xs disabled:opacity-50">
               Add Worker
             </button>
             </div>
@@ -451,18 +534,82 @@ export default function SettingsPage() {
                 {employees.map((employee) => (
                   <span key={employee} className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-2 py-1 text-xs text-zinc-200">
                     {employee}
-                    <button type="button" onClick={() => setEmployees((current) => current.filter((item) => item !== employee))} aria-label={`Remove ${employee}`} className="text-zinc-500 hover:text-red-400">×</button>
+                    <button type="button" onClick={() => void removeEmployee(employee)} disabled={isSavingEmployees} aria-label={`Remove ${employee}`} className="text-zinc-500 hover:text-red-400 disabled:opacity-50">×</button>
                   </span>
                 ))}
               </div>
             )}
-            <button type="submit" disabled={isSavingEmployees} className="px-3 py-2 rounded-xl bg-cyan-700 hover:bg-cyan-600 text-white font-semibold text-xs disabled:opacity-50">
-              {isSavingEmployees ? "Saving..." : `Save ${employees.length} Workers`}
-            </button>
-          </form>
+          </div>
         </div>
 
-        {/* 4. Manage Custom Columns */}
+        {/* 4. Supplier roster */}
+        <div className="p-5 rounded-3xl bg-[#121215] border border-zinc-800 shadow-md space-y-3">
+          <div className="flex items-center gap-2 text-xs font-mono uppercase text-amber-400">
+            <User className="w-4 h-4" />
+            <span>Supplier List</span>
+          </div>
+          <p className="text-xs text-zinc-400">Suppliers are optional on a shift record. Add or remove them with confirmation.</p>
+          <div className="space-y-3">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={supplierName}
+                onChange={(e) => setSupplierName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void addSupplier(); } }}
+                placeholder="Supplier name"
+                disabled={isSavingSuppliers}
+                className="min-w-0 flex-1 bg-[#18181b] border border-zinc-700 rounded-xl px-3 py-2 text-xs text-zinc-100"
+              />
+              <button type="button" onClick={() => void addSupplier()} disabled={isSavingSuppliers || !supplierName.trim()} className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-xs disabled:opacity-50">
+                Add Supplier
+              </button>
+            </div>
+            {suppliers.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {suppliers.map((supplier) => (
+                  <span key={supplier} className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-2 py-1 text-xs text-zinc-200">
+                    {supplier}
+                    <button type="button" onClick={() => void removeSupplier(supplier)} disabled={isSavingSuppliers} aria-label={`Remove ${supplier}`} className="text-zinc-500 hover:text-red-400 disabled:opacity-50">×</button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 5. Attendance colour settings */}
+        <div className="p-5 rounded-3xl bg-[#121215] border border-zinc-800 shadow-md space-y-4">
+          <div className="flex items-center gap-2 text-xs font-mono uppercase text-emerald-400">
+            <Columns3 className="w-4 h-4" />
+            <span>Attendance Colours</span>
+          </div>
+          <p className="text-xs text-zinc-400">Set separate text and box colours for Present and Absent. Box colours are white by default.</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(["present", "absent"] as const).map((status) => {
+              const label = status === "present" ? "Present" : "Absent";
+              const textKey = `${status}Text` as keyof AttendanceColors;
+              const boxKey = `${status}Box` as keyof AttendanceColors;
+              return (
+                <div key={status} className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-3">
+                  <p className="mb-3 text-xs font-semibold text-zinc-100">{label}</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="space-y-1 text-[11px] text-zinc-400">Text colour
+                      <input type="color" value={attendanceColors[textKey]} onChange={(event) => setAttendanceColors((current) => ({ ...current, [textKey]: event.target.value }))} className="block h-9 w-full cursor-pointer rounded border border-zinc-700 bg-zinc-800 p-1" />
+                    </label>
+                    <label className="space-y-1 text-[11px] text-zinc-400">Box colour
+                      <input type="color" value={attendanceColors[boxKey]} onChange={(event) => setAttendanceColors((current) => ({ ...current, [boxKey]: event.target.value }))} className="block h-9 w-full cursor-pointer rounded border border-zinc-700 bg-zinc-800 p-1" />
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <button type="button" onClick={() => void saveAttendanceColors()} disabled={isSavingAttendanceColors} className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50">
+            {isSavingAttendanceColors ? "Saving…" : "Save Attendance Colours"}
+          </button>
+        </div>
+
+        {/* 6. Manage Custom Columns */}
         <div className="p-5 rounded-3xl bg-[#121215] border border-zinc-800 shadow-md space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
             <div className="flex items-center gap-2 text-xs font-mono uppercase text-purple-400">

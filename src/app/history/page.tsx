@@ -7,6 +7,8 @@ import { FilterBar, FilterState } from "@/components/filter-bar";
 import { RecordCard, RecordItem } from "@/components/record-card";
 import { PDFExportButton } from "@/components/pdf-export-button";
 import { PDFCustomColumnDef } from "@/lib/pdf";
+import { ALL_WORKERS } from "@/lib/workforce";
+import { AttendanceColors, DEFAULT_ATTENDANCE_COLORS, normalizeAttendanceColors } from "@/lib/attendance-colors";
 import { ChevronLeft, ChevronRight, Loader2, FileSpreadsheet, PlusCircle } from "lucide-react";
 import Link from "next/link";
 
@@ -19,7 +21,8 @@ export default function HistoryPage() {
   const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [customColumns, setCustomColumns] = useState<PDFCustomColumnDef[]>([]);
-  const [workerRoster, setWorkerRoster] = useState<string[]>([]);
+  const [workerRoster, setWorkerRoster] = useState<string[]>([...ALL_WORKERS]);
+  const [attendanceColors, setAttendanceColors] = useState<AttendanceColors>(DEFAULT_ATTENDANCE_COLORS);
   const [dutyDays, setDutyDays] = useState<{ name: string; dutyDays: number }[]>([]);
 
   const [filters, setFilters] = useState<FilterState>({
@@ -27,8 +30,10 @@ export default function HistoryPage() {
     startDate: "",
     endDate: "",
     factoryName: "",
+    supplier: "",
     location: "",
     personName: "",
+    workerFilterMode: "roster",
   });
 
   const fetchRecords = useCallback(async () => {
@@ -39,6 +44,7 @@ export default function HistoryPage() {
       if (filters.startDate) params.set("startDate", filters.startDate);
       if (filters.endDate) params.set("endDate", filters.endDate);
       if (filters.factoryName) params.set("factoryName", filters.factoryName);
+      if (filters.supplier) params.set("supplier", filters.supplier);
       if (filters.location) params.set("location", filters.location);
       if (filters.personName) params.set("personName", filters.personName);
       params.set("limit", String(PAGE_SIZE));
@@ -78,20 +84,28 @@ export default function HistoryPage() {
       .then((data) => {
         if (data.columns) {
           setCustomColumns(
-            data.columns.filter((c: { key: string }) => !["employee_list", "factory_list", "location_section_list"].includes(c.key)).map((c: { key: string; name: string }) => ({
+            data.columns.filter((c: { key: string }) => !["employee_list", "supplier_list", "attendance_colors", "factory_list", "location_section_list"].includes(c.key)).map((c: { key: string; name: string }) => ({
               key: c.key,
               name: c.name,
             }))
           );
           const empCol = data.columns.find((c: { key: string }) => c.key === "employee_list");
+          const attendanceColorsColumn = data.columns.find((c: { key: string }) => c.key === "attendance_colors");
           if (empCol?.options) {
             try {
               const parsed = JSON.parse(empCol.options);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                setWorkerRoster(parsed);
+              if (Array.isArray(parsed)) {
+                setWorkerRoster(Array.from(new Set(parsed.filter((worker): worker is string => typeof worker === "string" && Boolean(worker.trim())).map((worker) => worker.trim()))));
               }
             } catch {
               // ignore
+            }
+          }
+          if (attendanceColorsColumn?.options) {
+            try {
+              setAttendanceColors(normalizeAttendanceColors(JSON.parse(attendanceColorsColumn.options)));
+            } catch {
+              setAttendanceColors(DEFAULT_ATTENDANCE_COLORS);
             }
           }
         }
@@ -106,8 +120,10 @@ export default function HistoryPage() {
       startDate: "",
       endDate: "",
       factoryName: "",
+      supplier: "",
       location: "",
       personName: "",
+      workerFilterMode: "roster",
     });
   };
 
@@ -128,7 +144,7 @@ export default function HistoryPage() {
     try { customValues = r.customValues ? JSON.parse(r.customValues) : {}; } catch { /* ignore malformed historic data */ }
     if (!filters.personName) return [{
       id: r.id, dateStr: r.dateStr,
-      factoryName: r.factoryName, location: r.location, personsCount: r.personsCount,
+      factoryName: r.factoryName, supplier: r.supplier, location: r.location, personsCount: r.personsCount,
       remarks: r.remarks,
       personNames: r.persons?.map((p) => p.name) || [], customValues,
     }];
@@ -136,7 +152,7 @@ export default function HistoryPage() {
       .filter((person) => person.name.toLowerCase().includes(filters.personName.toLowerCase()))
       .map((person) => ({
         id: r.id, dateStr: r.dateStr,
-        factoryName: r.factoryName, location: r.location, personsCount: r.personsCount,
+        factoryName: r.factoryName, supplier: r.supplier, location: r.location, personsCount: r.personsCount,
         remarks: r.remarks,
         personNames: [person.name], customValues,
       }));
@@ -166,12 +182,14 @@ export default function HistoryPage() {
                 startDate: filters.startDate,
                 endDate: filters.endDate,
                 factoryName: filters.factoryName,
+                supplier: filters.supplier,
                 location: filters.location,
                 personName: filters.personName,
                 totalRecords: records.length,
               }}
               customColumns={customColumns}
               workerRoster={workerRoster.length > 0 ? workerRoster : undefined}
+              attendanceColors={attendanceColors}
             />
 
             <Link
@@ -191,6 +209,7 @@ export default function HistoryPage() {
             onChange={(nextFilters) => { setPage(1); setFilters(nextFilters); }}
             onClear={handleClearFilters}
             resultCount={totalCount}
+            workerOptions={workerRoster}
           />
         </div>
 

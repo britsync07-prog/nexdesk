@@ -20,15 +20,12 @@ const headers = [
   "Record ID",
   "Date",
   "Factory Name",
+  "Supplier",
   "Location",
   "Persons",
   "Person Names",
   "Remarks",
 ];
-const workersByLocation: Record<string, string[]> = {
-  Mirpur: ["Palash", "Rezaul", "Rashed", "Polok"],
-  Narshinghpur: ["Tuhin", "Mithu", "Sajinur", "Sujon", "Sakil", "Shakib", "Susanto", "Rana", "Sagor", "Likhon", "Mamun", "Hussain"],
-};
 const json = (value: unknown, status = 200, extra: HeadersInit = {}) =>
   new Response(JSON.stringify(value), {
     status,
@@ -324,7 +321,7 @@ async function columns(
   if (
     !name ||
     name.length > 80 ||
-    !["TEXT", "NUMBER", "DATE", "SELECT"].includes(type)
+    !["TEXT", "NUMBER", "DATE", "SELECT", "CONFIG"].includes(type)
   )
     return json({ error: "Invalid column." }, 400);
   let options: string | null = null;
@@ -338,6 +335,12 @@ async function columns(
     if (clean.length > 50 || clean.some((x) => x.length > 80))
       return json({ error: "Select options are invalid." }, 400);
     options = JSON.stringify(clean);
+  } else if (type === "CONFIG") {
+    if (!body.options || typeof body.options !== "object" || Array.isArray(body.options))
+      return json({ error: "Configuration options are invalid." }, 400);
+    const serialized = JSON.stringify(body.options);
+    if (serialized.length > 2000) return json({ error: "Configuration options are too large." }, 400);
+    options = serialized;
   }
   if (columnId && request.method === "PUT") {
     const changed = await env.DB.prepare(
@@ -413,6 +416,7 @@ async function listRecords(request: Request, env: Env, user: User) {
   for (const [column, query] of [
     ["dateStr", "date"],
     ["factoryName", "factoryName"],
+    ["supplier", "supplier"],
     ["location", "location"],
   ] as const) {
     const value = url.searchParams.get(query);
@@ -522,6 +526,7 @@ async function records(
     for (const [c, q] of [
       ["dateStr", "date"],
       ["factoryName", "factoryName"],
+      ["supplier", "supplier"],
       ["location", "location"],
     ] as const) {
       const v = u.searchParams.get(q);
@@ -577,20 +582,21 @@ async function records(
   const body = await request.json<Row>();
   if (
     !validDate(body.dateStr) ||
-    !["factoryName", "location"].every(
-      (k) => typeof body[k] === "string" && String(body[k]).trim(),
-    )
+    !(typeof body.factoryName === "string" && body.factoryName.trim())
   )
     return json({ error: "Invalid record fields" }, 400);
   const count = Number(body.personsCount);
   if (!Number.isInteger(count) || count < 1 || count > 20)
     return json(
-      { error: "Personnel headcount must be between 1 and 20." },
+      { error: "The number of workers must be between 1 and 20." },
       400,
     );
   if (body.remarks !== undefined && typeof body.remarks !== "string") return json({ error: "Remarks must be text." }, 400);
+  if (body.supplier !== undefined && body.supplier !== null && typeof body.supplier !== "string") return json({ error: "Supplier must be text." }, 400);
   const remarks = String(body.remarks || "").trim();
   if (remarks.length > 1000) return json({ error: "Remarks must be 1000 characters or fewer." }, 400);
+  const supplier = String(body.supplier || "").trim();
+  if (supplier.length > 200) return json({ error: "Supplier must be 200 characters or fewer." }, 400);
   const record = recordId || id();
   const names = Array.isArray(body.personNames)
     ? body.personNames
@@ -599,12 +605,6 @@ async function records(
         .map((x) => x.trim())
         .filter(Boolean)
     : [];
-  const otherWorkerIndexes = Array.isArray(body.otherWorkerIndexes)
-    ? body.otherWorkerIndexes.filter((index): index is number => Number.isInteger(index) && index >= 0 && index < count)
-    : [];
-  const location = String(body.location).trim();
-  if (!workersByLocation[location] || names.some((name, index) => !otherWorkerIndexes.includes(index) && name !== "Hajira" && !workersByLocation[location].includes(name)))
-    return json({ error: "Worker is not assigned to this location." }, 400);
   if (names.length !== count || new Set(names).size !== names.length)
     return json({ error: "Select each worker once." }, 400);
   const assigned = await env.DB.batch(
@@ -620,7 +620,8 @@ async function records(
     String(body.dateStr),
     `${body.dateStr}T00:00:00.000Z`,
     String(body.factoryName).trim(),
-    String(body.location).trim(),
+    supplier || null,
+    typeof body.location === "string" ? body.location.trim() : "",
     count,
     remarks || null,
     body.customValues ? JSON.stringify(body.customValues) : null,
@@ -629,12 +630,12 @@ async function records(
     await env.DB.batch([
       env.DB.prepare("DELETE FROM RecordPerson WHERE recordId=?").bind(record),
       env.DB.prepare(
-        "UPDATE ShiftRecord SET dateStr=?,date=?,factoryName=?,location=?,personsCount=?,remarks=?,customValues=?,syncStatus='pending',updatedAt=CURRENT_TIMESTAMP WHERE id=? AND userId=?",
+        "UPDATE ShiftRecord SET dateStr=?,date=?,factoryName=?,supplier=?,location=?,personsCount=?,remarks=?,customValues=?,syncStatus='pending',updatedAt=CURRENT_TIMESTAMP WHERE id=? AND userId=?",
       ).bind(...values, record, user.id),
     ]);
   } else
     await env.DB.prepare(
-      "INSERT INTO ShiftRecord (id,userId,dateStr,date,factoryName,location,personsCount,remarks,customValues,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+      "INSERT INTO ShiftRecord (id,userId,dateStr,date,factoryName,supplier,location,personsCount,remarks,customValues,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
     )
       .bind(record, user.id, ...values)
       .run();
@@ -659,7 +660,7 @@ async function suggestions(request: Request, env: Env, user: User) {
   ).trim();
   if (
     !field ||
-    !["factoryName", "location", "personName"].includes(field)
+    !["factoryName", "supplier", "location", "personName"].includes(field)
   )
     return json({ error: "Invalid field" }, 400);
   const result =
@@ -802,7 +803,7 @@ async function ensureSpreadsheet(env: Env, user: User) {
     return files[0].id;
   }
   const columns = await env.DB.prepare(
-    'SELECT name FROM CustomColumn WHERE userId=? AND isDeleted=0 ORDER BY "order"',
+    'SELECT name FROM CustomColumn WHERE userId=? AND isDeleted=0 AND type<>\'CONFIG\' ORDER BY "order"',
   )
     .bind(user.id)
     .all<{ name: string }>();
@@ -881,7 +882,7 @@ async function syncRecord(env: Env, user: User, recordId: string) {
       "SELECT name FROM RecordPerson WHERE recordId=? ORDER BY personIndex",
     ).bind(recordId),
     env.DB.prepare(
-      'SELECT key,name FROM CustomColumn WHERE userId=? AND isDeleted=0 ORDER BY "order"',
+      'SELECT key,name FROM CustomColumn WHERE userId=? AND isDeleted=0 AND type<>\'CONFIG\' ORDER BY "order"',
     ).bind(user.id),
   ]);
   const wanted = [
@@ -916,6 +917,7 @@ async function syncRecord(env: Env, user: User, recordId: string) {
     "Record ID": String(record.id),
     Date: String(record.dateStr),
     "Factory Name": String(record.factoryName),
+    Supplier: String(record.supplier || ""),
     Location: String(record.location),
     Persons: String(record.personsCount),
     "Person Names": people.results.map((p: Row) => String(p.name)).join(", "),
@@ -1043,7 +1045,7 @@ async function importSheet(env: Env, user: User) {
         Math.max(1, Number.parseInt(get("persons"), 10) || names.length || 1),
       );
     await env.DB.prepare(
-      "INSERT INTO ShiftRecord (id,userId,dateStr,date,factoryName,location,personsCount,remarks,syncStatus,lastSyncedAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,'synced',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+      "INSERT INTO ShiftRecord (id,userId,dateStr,date,factoryName,supplier,location,personsCount,remarks,syncStatus,lastSyncedAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,'synced',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
     )
       .bind(
         recordId,
@@ -1051,6 +1053,7 @@ async function importSheet(env: Env, user: User) {
         date,
         `${date}T00:00:00.000Z`,
         factory,
+        get("supplier") || null,
         get("location") || "Location",
         count,
         get("remarks") || null,

@@ -62,6 +62,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
           dateStr: input.dateStr,
           date: validDate,
           factoryName: input.factoryName,
+          supplier: input.supplier,
           location: input.location,
           personsCount: input.personsCount,
           remarks: input.remarks,

@@ -20,6 +20,7 @@ export interface RecordItem {
   id: string;
   dateStr: string;
   factoryName: string;
+  supplier?: string | null;
   location: string;
   personsCount: number;
   remarks?: string | null;
@@ -108,13 +109,19 @@ export function RecordCard({ record, onDelete }: RecordCardProps) {
           <Building className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
           <span className="truncate">{record.factoryName}</span>
         </div>
+        {record.supplier && (
+          <div className="flex items-center gap-1.5 text-zinc-300">
+            <span className="w-3.5 shrink-0 text-center text-zinc-500">S</span>
+            <span className="truncate">{record.supplier}</span>
+          </div>
+        )}
         <div className="flex items-center gap-1.5 text-zinc-300">
           <MapPin className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
           <span className="truncate">{record.location}</span>
         </div>
         <div className="flex items-center gap-1.5 text-blue-400 font-mono font-semibold">
           <Users className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-          <span>{record.personsCount} Personnel</span>
+          <span>{record.personsCount} Workers</span>
         </div>
       </div>
 

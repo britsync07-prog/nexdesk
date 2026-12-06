@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { generateShiftLogPDF, PDFExportRecord, PDFExportFilterSummary, PDFCustomColumnDef } from "@/lib/pdf";
+import { AttendanceColors } from "@/lib/attendance-colors";
 
 interface PDFExportButtonProps {
   records: PDFExportRecord[];
   filterSummary: PDFExportFilterSummary;
   customColumns?: PDFCustomColumnDef[];
   workerRoster?: string[];
+  attendanceColors?: AttendanceColors;
 }
 
 export function PDFExportButton({
@@ -16,6 +18,7 @@ export function PDFExportButton({
   filterSummary,
   customColumns = [],
   workerRoster,
+  attendanceColors,
 }: PDFExportButtonProps) {
   const [isExporting, setIsExporting] = useState(false);
 
@@ -30,7 +33,7 @@ export function PDFExportButton({
       // Yield to main thread so loading spinner renders
       await new Promise((r) => setTimeout(r, 50));
 
-      const doc = generateShiftLogPDF(records, filterSummary, customColumns, workerRoster);
+      const doc = generateShiftLogPDF(records, filterSummary, customColumns, workerRoster, attendanceColors);
       const filenameDate =
         filterSummary.startDate && filterSummary.endDate
           ? `${filterSummary.startDate}_to_${filterSummary.endDate}`
