@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { PersonCounter } from "./person-counter";
 import { AutocompleteInput } from "./autocomplete-input";
 import { CheckCircle2, AlertCircle, ClipboardList, Loader2 } from "lucide-react";
@@ -67,8 +66,6 @@ function defaultEntryDate(initialDate?: string) {
 }
 
 export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
-  const router = useRouter();
-
   // Predefined fields
   const [dateStr, setDateStr] = useState(() => defaultEntryDate(initialRecord?.dateStr));
   const [factoryName, setFactoryName] = useState(initialRecord?.factoryName || "");
@@ -103,6 +100,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   const [unavailableEmployees, setUnavailableEmployees] = useState<Set<string>>(new Set());
   const [dailyRecords, setDailyRecords] = useState<DailyRecord[]>([]);
   const [isLoadingDailyRecords, setIsLoadingDailyRecords] = useState(false);
+  const [dailyRecordsRevision, setDailyRecordsRevision] = useState(0);
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => {
     if (initialRecord?.customValues) {
       try {
@@ -186,7 +184,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     return () => {
       isCurrent = false;
     };
-  }, [dateStr, initialRecord?.id]);
+  }, [dateStr, initialRecord?.id, dailyRecordsRevision]);
 
   const dailyWorkerCount = dailyRecords.reduce((total, record) => total + record.personsCount, 0);
 
@@ -295,8 +293,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
       if (onSuccess) {
         onSuccess(data.record.id);
       } else {
-        router.push("/history");
-        router.refresh();
+        setDailyRecordsRevision((revision) => revision + 1);
       }
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "An unexpected error occurred.");
