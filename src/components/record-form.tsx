@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { PersonCounter } from "./person-counter";
 import { AutocompleteInput } from "./autocomplete-input";
-import { CheckCircle2, AlertCircle, ClipboardList, Loader2, Pencil } from "lucide-react";
+import { CheckCircle2, AlertCircle, ClipboardList, Loader2, Pencil, Trash2 } from "lucide-react";
 import { ALL_WORKERS, DEFAULT_SUPPLIERS, parseManagedListOptions } from "@/lib/workforce";
 
 interface CustomColumnDef {
@@ -102,6 +102,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   const [dailyRecords, setDailyRecords] = useState<DailyRecord[]>([]);
   const [isLoadingDailyRecords, setIsLoadingDailyRecords] = useState(false);
   const [dailyRecordsRevision, setDailyRecordsRevision] = useState(0);
+  const [deletingRecordId, setDeletingRecordId] = useState<string | null>(null);
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => {
     if (initialRecord?.customValues) {
       try {
@@ -246,6 +247,26 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     setCustomValues({});
   };
 
+  const handleDeleteDailyRecord = async (record: DailyRecord) => {
+    if (!window.confirm(`Delete the shift record for ${record.factoryName}? This cannot be undone.`)) return;
+
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setDeletingRecordId(record.id);
+    try {
+      const response = await fetch(`/api/records/${record.id}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Failed to delete record.");
+
+      setSuccessMessage("Record deleted successfully!");
+      setDailyRecordsRevision((revision) => revision + 1);
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : "An unexpected error occurred.");
+    } finally {
+      setDeletingRecordId(null);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -354,15 +375,14 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] table-fixed text-left text-sm">
+          <table className="w-full min-w-[700px] table-fixed text-left text-sm">
             <caption className="sr-only">Saved shift logs for the selected date</caption>
             <thead className="text-xs font-normal text-[#5d5f60]">
               <tr>
                 <th scope="col" className="w-[24%] px-4 py-2.5 font-medium">Factory</th>
                 <th scope="col" className="w-[19%] px-4 py-2.5 font-medium">Supplier</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Assigned workers</th>
-                <th scope="col" className="w-[12%] px-4 py-2.5 text-right font-medium">Total</th>
-                <th scope="col" className="w-[88px] px-4 py-2.5 text-right font-medium">Action</th>
+                <th scope="col" className="w-[150px] px-4 py-2.5 text-right font-medium">Action</th>
               </tr>
             </thead>
             <tbody className="text-[#313537]">
@@ -383,12 +403,15 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
                     <td className="truncate px-4 py-3 font-medium" title={record.factoryName}>{record.factoryName || "—"}</td>
                     <td className="truncate px-4 py-3 text-[#5d5f60]" title={record.supplier || undefined}>{record.supplier || "—"}</td>
                     <td className="px-4 py-3 text-[#5d5f60]" title={workerNames}>{workerNames}</td>
-                    <td className="px-4 py-3 text-right font-medium tabular-nums">{record.personsCount}</td>
                     <td className="px-4 py-3 text-right">
                       <Link href={`/add-record?edit=${encodeURIComponent(record.id)}`} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#1b6c80] hover:bg-[#e8f2f4] hover:text-[#125467]">
                         <Pencil className="h-3 w-3" aria-hidden="true" />
                         Edit
                       </Link>
+                      <button type="button" onClick={() => void handleDeleteDailyRecord(record)} disabled={deletingRecordId === record.id} className="ml-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#b33a3a] hover:bg-[#fceaea] hover:text-[#8f2424] disabled:cursor-not-allowed disabled:opacity-50">
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        {deletingRecordId === record.id ? "Deleting" : "Delete"}
+                      </button>
                     </td>
                   </tr>
                 );
