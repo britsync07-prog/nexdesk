@@ -120,6 +120,14 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [formFieldsKey, setFormFieldsKey] = useState(0);
+
+  useEffect(() => {
+    if (!successMessage) return;
+
+    const timeoutId = window.setTimeout(() => setSuccessMessage(null), 4000);
+    return () => window.clearTimeout(timeoutId);
+  }, [successMessage]);
 
   // Load custom columns and the saved worker roster for this user.
   useEffect(() => {
@@ -247,6 +255,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     setOtherWorkerIndexes(new Set());
     setRemarks("");
     setCustomValues({});
+    setFormFieldsKey((key) => key + 1);
   };
 
   const handleDeleteDailyRecord = async (record: DailyRecord) => {
@@ -322,7 +331,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
         throw new Error(data.error || "Failed to save record.");
       }
 
-      setSuccessMessage(isEditing ? "Record updated successfully!" : "Record saved successfully!");
+      setSuccessMessage(isEditing ? "Shift record updated." : "Shift record saved.");
 
       if (!isEditing) {
         resetNewRecordForm();
@@ -341,7 +350,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 pb-12">
+    <form key={formFieldsKey} onSubmit={handleSubmit} className="space-y-6 pb-12">
       <ConfirmationDialog
         isOpen={Boolean(recordPendingDeletion)}
         title="Delete shift record?"
@@ -359,8 +368,8 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
         </div>
       )}
       {successMessage && (
-        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+        <div role="status" aria-live="polite" className="fixed right-4 top-4 z-[70] flex max-w-sm items-center gap-2.5 rounded-lg border border-emerald-200 bg-white px-4 py-3 text-sm font-medium text-[#155e3a] shadow-[0_12px_28px_rgba(19,20,22,0.18)]">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden="true" />
           <span>{successMessage}</span>
         </div>
       )}
