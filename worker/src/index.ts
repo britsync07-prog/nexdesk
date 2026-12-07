@@ -591,7 +591,7 @@ async function records(
       { error: "The number of workers must be between 1 and 20." },
       400,
     );
-  if (body.remarks !== undefined && typeof body.remarks !== "string") return json({ error: "Remarks must be text." }, 400);
+  if (body.remarks !== undefined && body.remarks !== null && typeof body.remarks !== "string") return json({ error: "Remarks must be text." }, 400);
   if (body.supplier !== undefined && body.supplier !== null && typeof body.supplier !== "string") return json({ error: "Supplier must be text." }, 400);
   const remarks = String(body.remarks || "").trim();
   if (remarks.length > 1000) return json({ error: "Remarks must be 1000 characters or fewer." }, 400);
