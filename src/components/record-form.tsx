@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { PersonCounter } from "./person-counter";
 import { AutocompleteInput } from "./autocomplete-input";
-import { CheckCircle2, AlertCircle, ClipboardList, Loader2 } from "lucide-react";
+import { CheckCircle2, AlertCircle, ClipboardList, Loader2, Pencil } from "lucide-react";
 import { ALL_WORKERS, DEFAULT_SUPPLIERS, parseManagedListOptions } from "@/lib/workforce";
 
 interface CustomColumnDef {
@@ -234,6 +235,17 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     setCustomValues((prev) => ({ ...prev, [key]: val }));
   };
 
+  const resetNewRecordForm = () => {
+    setFactoryName("");
+    setSupplier("");
+    setIsOtherSupplier(false);
+    setPersonsCount(1);
+    setPersonNames(Array(20).fill(""));
+    setOtherWorkerIndexes(new Set());
+    setRemarks("");
+    setCustomValues({});
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -290,6 +302,10 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
 
       setSuccessMessage(isEditing ? "Record updated successfully!" : "Record saved successfully!");
 
+      if (!isEditing) {
+        resetNewRecordForm();
+      }
+
       if (onSuccess) {
         onSuccess(data.record.id);
       } else {
@@ -338,7 +354,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] table-fixed text-left text-sm">
+          <table className="w-full min-w-[760px] table-fixed text-left text-sm">
             <caption className="sr-only">Saved shift logs for the selected date</caption>
             <thead className="text-xs font-normal text-[#5d5f60]">
               <tr>
@@ -346,6 +362,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
                 <th scope="col" className="w-[19%] px-4 py-2.5 font-medium">Supplier</th>
                 <th scope="col" className="px-4 py-2.5 font-medium">Assigned workers</th>
                 <th scope="col" className="w-[12%] px-4 py-2.5 text-right font-medium">Total</th>
+                <th scope="col" className="w-[88px] px-4 py-2.5 text-right font-medium">Action</th>
               </tr>
             </thead>
             <tbody className="text-[#313537]">
@@ -367,6 +384,12 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
                     <td className="truncate px-4 py-3 text-[#5d5f60]" title={record.supplier || undefined}>{record.supplier || "—"}</td>
                     <td className="px-4 py-3 text-[#5d5f60]" title={workerNames}>{workerNames}</td>
                     <td className="px-4 py-3 text-right font-medium tabular-nums">{record.personsCount}</td>
+                    <td className="px-4 py-3 text-right">
+                      <Link href={`/add-record?edit=${encodeURIComponent(record.id)}`} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#1b6c80] hover:bg-[#e8f2f4] hover:text-[#125467]">
+                        <Pencil className="h-3 w-3" aria-hidden="true" />
+                        Edit
+                      </Link>
+                    </td>
                   </tr>
                 );
               })}
