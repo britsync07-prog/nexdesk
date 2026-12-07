@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/header";
 import { IOSInstallGuide } from "@/components/ios-install-guide";
-import { ALL_WORKERS, DEFAULT_SUPPLIERS } from "@/lib/workforce";
+import { ALL_WORKERS, DEFAULT_SUPPLIERS, parseManagedListOptions } from "@/lib/workforce";
 import { AttendanceColors, DEFAULT_ATTENDANCE_COLORS, normalizeAttendanceColors } from "@/lib/attendance-colors";
 import {
   User,
@@ -108,22 +108,12 @@ export default function SettingsPage() {
         const supplierColumn = columns.find((column: CustomColumnItem) => column.key === "supplier_list");
         const attendanceColorsColumn = columns.find((column: CustomColumnItem) => column.key === "attendance_colors");
         if (employeeColumn?.options) {
-          try {
-            const savedEmployees = JSON.parse(employeeColumn.options);
-            setEmployees(Array.isArray(savedEmployees) ? savedEmployees.filter((employee): employee is string => typeof employee === "string" && Boolean(employee.trim())) : [...ALL_WORKERS]);
-          } catch {
-            setEmployees([...ALL_WORKERS]);
-          }
+          setEmployees(parseManagedListOptions(employeeColumn.options, ALL_WORKERS));
         } else {
           setEmployees([...ALL_WORKERS]);
         }
         if (supplierColumn?.options) {
-          try {
-            const savedSuppliers = JSON.parse(supplierColumn.options);
-            setSuppliers(Array.isArray(savedSuppliers) ? savedSuppliers.filter((supplier): supplier is string => typeof supplier === "string" && Boolean(supplier.trim())).map((supplier) => supplier.trim()) : [...DEFAULT_SUPPLIERS]);
-          } catch {
-            setSuppliers([...DEFAULT_SUPPLIERS]);
-          }
+          setSuppliers(parseManagedListOptions(supplierColumn.options, DEFAULT_SUPPLIERS));
         } else {
           setSuppliers([...DEFAULT_SUPPLIERS]);
         }
@@ -242,7 +232,7 @@ export default function SettingsPage() {
       const res = await fetch("/api/custom-columns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "Employee List", type: "SELECT", options: nextEmployees, required: false }),
+        body: JSON.stringify({ name: "Employee List", type: "CONFIG", options: { items: nextEmployees }, required: false }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -282,7 +272,7 @@ export default function SettingsPage() {
       const res = await fetch("/api/custom-columns", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "Supplier List", type: "SELECT", options: nextSuppliers, required: false }),
+        body: JSON.stringify({ name: "Supplier List", type: "CONFIG", options: { items: nextSuppliers }, required: false }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not save suppliers.");

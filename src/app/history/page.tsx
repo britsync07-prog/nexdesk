@@ -7,7 +7,7 @@ import { FilterBar, FilterState } from "@/components/filter-bar";
 import { RecordCard, RecordItem } from "@/components/record-card";
 import { PDFExportButton } from "@/components/pdf-export-button";
 import { PDFCustomColumnDef } from "@/lib/pdf";
-import { ALL_WORKERS } from "@/lib/workforce";
+import { ALL_WORKERS, DEFAULT_SUPPLIERS, parseManagedListOptions } from "@/lib/workforce";
 import { AttendanceColors, DEFAULT_ATTENDANCE_COLORS, normalizeAttendanceColors } from "@/lib/attendance-colors";
 import { ChevronLeft, ChevronRight, Loader2, FileSpreadsheet, PlusCircle } from "lucide-react";
 import Link from "next/link";
@@ -22,6 +22,7 @@ export default function HistoryPage() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [customColumns, setCustomColumns] = useState<PDFCustomColumnDef[]>([]);
   const [workerRoster, setWorkerRoster] = useState<string[]>([...ALL_WORKERS]);
+  const [supplierRoster, setSupplierRoster] = useState<string[]>([...DEFAULT_SUPPLIERS]);
   const [attendanceColors, setAttendanceColors] = useState<AttendanceColors>(DEFAULT_ATTENDANCE_COLORS);
   const [dutyDays, setDutyDays] = useState<{ name: string; dutyDays: number }[]>([]);
 
@@ -31,7 +32,7 @@ export default function HistoryPage() {
     endDate: "",
     factoryName: "",
     supplier: "",
-    location: "",
+    supplierFilterMode: "roster",
     personName: "",
     workerFilterMode: "roster",
   });
@@ -45,7 +46,6 @@ export default function HistoryPage() {
       if (filters.endDate) params.set("endDate", filters.endDate);
       if (filters.factoryName) params.set("factoryName", filters.factoryName);
       if (filters.supplier) params.set("supplier", filters.supplier);
-      if (filters.location) params.set("location", filters.location);
       if (filters.personName) params.set("personName", filters.personName);
       params.set("limit", String(PAGE_SIZE));
       params.set("offset", String((page - 1) * PAGE_SIZE));
@@ -90,16 +90,13 @@ export default function HistoryPage() {
             }))
           );
           const empCol = data.columns.find((c: { key: string }) => c.key === "employee_list");
+          const supplierCol = data.columns.find((c: { key: string }) => c.key === "supplier_list");
           const attendanceColorsColumn = data.columns.find((c: { key: string }) => c.key === "attendance_colors");
           if (empCol?.options) {
-            try {
-              const parsed = JSON.parse(empCol.options);
-              if (Array.isArray(parsed)) {
-                setWorkerRoster(Array.from(new Set(parsed.filter((worker): worker is string => typeof worker === "string" && Boolean(worker.trim())).map((worker) => worker.trim()))));
-              }
-            } catch {
-              // ignore
-            }
+            setWorkerRoster(parseManagedListOptions(empCol.options, ALL_WORKERS));
+          }
+          if (supplierCol?.options) {
+            setSupplierRoster(parseManagedListOptions(supplierCol.options, DEFAULT_SUPPLIERS));
           }
           if (attendanceColorsColumn?.options) {
             try {
@@ -121,7 +118,7 @@ export default function HistoryPage() {
       endDate: "",
       factoryName: "",
       supplier: "",
-      location: "",
+      supplierFilterMode: "roster",
       personName: "",
       workerFilterMode: "roster",
     });
@@ -170,7 +167,7 @@ export default function HistoryPage() {
               Shift Records History
             </h1>
             <p className="text-xs text-zinc-400">
-              Filter records by date, worker name, factory, or location, and export filtered reports.
+              Filter records by date, worker name, factory, or supplier, and export filtered reports.
             </p>
           </div>
 
@@ -183,7 +180,6 @@ export default function HistoryPage() {
                 endDate: filters.endDate,
                 factoryName: filters.factoryName,
                 supplier: filters.supplier,
-                location: filters.location,
                 personName: filters.personName,
                 totalRecords: records.length,
               }}
@@ -210,6 +206,7 @@ export default function HistoryPage() {
             onClear={handleClearFilters}
             resultCount={totalCount}
             workerOptions={workerRoster}
+            supplierOptions={supplierRoster}
           />
         </div>
 

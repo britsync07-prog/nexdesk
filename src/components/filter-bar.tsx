@@ -10,7 +10,7 @@ export interface FilterState {
   endDate: string;
   factoryName: string;
   supplier: string;
-  location: string;
+  supplierFilterMode: "roster" | "other";
   personName: string;
   workerFilterMode: "roster" | "other";
 }
@@ -21,9 +21,10 @@ interface FilterBarProps {
   onClear: () => void;
   resultCount: number;
   workerOptions: string[];
+  supplierOptions: string[];
 }
 
-export function FilterBar({ filters, onChange, onClear, resultCount, workerOptions }: FilterBarProps) {
+export function FilterBar({ filters, onChange, onClear, resultCount, workerOptions, supplierOptions }: FilterBarProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   const activeFilterList: { key: keyof FilterState; label: string; value: string }[] = [];
@@ -32,7 +33,6 @@ export function FilterBar({ filters, onChange, onClear, resultCount, workerOptio
   if (filters.endDate) activeFilterList.push({ key: "endDate", label: "To", value: filters.endDate });
   if (filters.factoryName) activeFilterList.push({ key: "factoryName", label: "Factory", value: filters.factoryName });
   if (filters.supplier) activeFilterList.push({ key: "supplier", label: "Supplier", value: filters.supplier });
-  if (filters.location) activeFilterList.push({ key: "location", label: "Location", value: filters.location });
   if (filters.personName) activeFilterList.push({ key: "personName", label: "Worker", value: filters.personName });
 
   const handleRemoveFilter = (key: keyof FilterState) => {
@@ -173,9 +173,34 @@ export function FilterBar({ filters, onChange, onClear, resultCount, workerOptio
 
             <AutocompleteInput field="factoryName" label="Factory" placeholder="e.g. Unit 2" value={filters.factoryName} onChange={(factoryName) => onChange({ ...filters, factoryName })} />
 
-            <AutocompleteInput field="supplier" label="Supplier" placeholder="Search supplier" value={filters.supplier} onChange={(supplier) => onChange({ ...filters, supplier })} />
-
-            <AutocompleteInput field="location" label="Location" placeholder="Section / Floor" value={filters.location} onChange={(location) => onChange({ ...filters, location })} />
+            <div>
+              <label htmlFor="supplier-filter" className="mb-1 block text-[11px] font-medium text-zinc-400">Supplier</label>
+              <select
+                id="supplier-filter"
+                value={filters.supplierFilterMode === "other" ? "__other__" : filters.supplier}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  onChange({
+                    ...filters,
+                    supplier: value === "__other__" ? "" : value,
+                    supplierFilterMode: value === "__other__" ? "other" : "roster",
+                  });
+                }}
+                className="w-full bg-[#18181b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
+              >
+                <option value="">All suppliers</option>
+                {supplierOptions.map((supplier) => <option key={supplier} value={supplier}>{supplier}</option>)}
+                <option value="__other__">Other supplier…</option>
+              </select>
+              {filters.supplierFilterMode === "other" && (
+                <input
+                  value={filters.supplier}
+                  onChange={(event) => onChange({ ...filters, supplier: event.target.value })}
+                  placeholder="Type supplier name"
+                  className="mt-2 w-full bg-[#18181b] border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100"
+                />
+              )}
+            </div>
           </div>
         </div>
       )}

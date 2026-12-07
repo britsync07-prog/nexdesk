@@ -4,8 +4,8 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { PersonCounter } from "./person-counter";
 import { AutocompleteInput } from "./autocomplete-input";
-import { CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
-import { ALL_WORKERS, DEFAULT_SUPPLIERS } from "@/lib/workforce";
+import { CheckCircle2, AlertCircle, ClipboardList, Loader2 } from "lucide-react";
+import { ALL_WORKERS, DEFAULT_SUPPLIERS, parseManagedListOptions } from "@/lib/workforce";
 
 interface CustomColumnDef {
   id: string;
@@ -29,6 +29,14 @@ interface RecordFormProps {
     persons?: { personIndex: number; name: string }[];
   };
   onSuccess?: (recordId: string) => void;
+}
+
+interface DailyRecord {
+  id: string;
+  factoryName: string;
+  supplier?: string | null;
+  personsCount: number;
+  persons?: { personIndex: number; name: string }[];
 }
 
 const LAST_ENTRY_DATE_KEY = "nexdesk:last-entry-date";
@@ -65,6 +73,9 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   const [dateStr, setDateStr] = useState(() => defaultEntryDate(initialRecord?.dateStr));
   const [factoryName, setFactoryName] = useState(initialRecord?.factoryName || "");
   const [supplier, setSupplier] = useState(initialRecord?.supplier || "");
+  const [isOtherSupplier, setIsOtherSupplier] = useState(() => Boolean(
+    initialRecord?.supplier && !DEFAULT_SUPPLIERS.includes(initialRecord.supplier as (typeof DEFAULT_SUPPLIERS)[number]),
+  ));
   const [personsCount, setPersonsCount] = useState<number>(initialRecord?.personsCount || 1);
   const [remarks, setRemarks] = useState(initialRecord?.remarks || "");
 
@@ -90,6 +101,8 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   // Custom Columns & Values
   const [customColumns, setCustomColumns] = useState<CustomColumnDef[]>([]);
   const [unavailableEmployees, setUnavailableEmployees] = useState<Set<string>>(new Set());
+  const [dailyRecords, setDailyRecords] = useState<DailyRecord[]>([]);
+  const [isLoadingDailyRecords, setIsLoadingDailyRecords] = useState(false);
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => {
     if (initialRecord?.customValues) {
       try {
@@ -117,32 +130,16 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
           const employeeColumn = columns.find((column: CustomColumnDef) => column.key === "employee_list");
           const supplierColumn = columns.find((column: CustomColumnDef) => column.key === "supplier_list");
           if (employeeColumn?.options) {
-            try {
-              const savedWorkers = JSON.parse(employeeColumn.options);
-              if (Array.isArray(savedWorkers)) {
-                const normalizedWorkers = Array.from(new Set(savedWorkers
-                  .filter((worker): worker is string => typeof worker === "string" && Boolean(worker.trim()))
-                  .map((worker) => worker.trim())));
-                setWorkerOptions(normalizedWorkers);
-                setOtherWorkerIndexes(new Set(
-                  (initialRecord?.persons || []).flatMap((person) => !normalizedWorkers.includes(person.name) ? [person.personIndex - 1] : []),
-                ));
-              }
-            } catch {
-              setWorkerOptions([...ALL_WORKERS]);
-            }
+            const normalizedWorkers = parseManagedListOptions(employeeColumn.options, ALL_WORKERS);
+            setWorkerOptions(normalizedWorkers);
+            setOtherWorkerIndexes(new Set(
+              (initialRecord?.persons || []).flatMap((person) => !normalizedWorkers.includes(person.name) ? [person.personIndex - 1] : []),
+            ));
           }
           if (supplierColumn?.options) {
-            try {
-              const savedSuppliers = JSON.parse(supplierColumn.options);
-              if (Array.isArray(savedSuppliers)) {
-                setSupplierOptions(Array.from(new Set(savedSuppliers
-                  .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
-                  .map((item) => item.trim()))));
-              }
-            } catch {
-              setSupplierOptions([...DEFAULT_SUPPLIERS]);
-            }
+            const normalizedSuppliers = parseManagedListOptions(supplierColumn.options, DEFAULT_SUPPLIERS);
+            setSupplierOptions(normalizedSuppliers);
+            setIsOtherSupplier(Boolean(initialRecord?.supplier && !normalizedSuppliers.includes(initialRecord.supplier)));
           } else {
             setSupplierOptions([...DEFAULT_SUPPLIERS]);
           }
@@ -154,21 +151,44 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     }
 
     void loadFormOptions();
-  }, [initialRecord?.persons]);
+  }, [initialRecord?.persons, initialRecord?.supplier]);
 
   useEffect(() => {
-    if (!dateStr) return;
+    if (!dateStr) {
+      setDailyRecords([]);
+      setUnavailableEmployees(new Set());
+      return;
+    }
+
+    let isCurrent = true;
+    setIsLoadingDailyRecords(true);
     fetch(`/api/records?date=${encodeURIComponent(dateStr)}&limit=200`)
       .then((res) => res.ok ? res.json() : null)
       .then((data) => {
-        const names = (data?.records || [])
+        if (!isCurrent) return;
+        const records = Array.isArray(data?.records) ? data.records as DailyRecord[] : [];
+        setDailyRecords(records);
+        const names = records
           .filter((record: { id: string }) => record.id !== initialRecord?.id)
           .flatMap((record: { persons?: { name: string }[] }) => record.persons || [])
           .map((person: { name: string }) => person.name);
         setUnavailableEmployees(new Set(names));
       })
-      .catch(() => setUnavailableEmployees(new Set()));
+      .catch(() => {
+        if (!isCurrent) return;
+        setDailyRecords([]);
+        setUnavailableEmployees(new Set());
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoadingDailyRecords(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
   }, [dateStr, initialRecord?.id]);
+
+  const dailyWorkerCount = dailyRecords.reduce((total, record) => total + record.personsCount, 0);
 
   const handlePersonNameChange = (index: number, name: string) => {
     setPersonNames((prev) => {
@@ -176,6 +196,16 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
       next[index] = name;
       return next;
     });
+  };
+
+  const handleSupplierSelectionChange = (value: string) => {
+    if (value === "__other__") {
+      setSupplier("");
+      setIsOtherSupplier(true);
+      return;
+    }
+    setSupplier(value);
+    setIsOtherSupplier(false);
   };
   const handleDateChange = (nextDate: string) => {
     setDateStr(nextDate);
@@ -291,6 +321,63 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
         </div>
       )}
 
+      <section data-ui aria-labelledby="daily-log-overview-title" className="overflow-hidden rounded-lg border border-[#d9e1e3] bg-white">
+        <div className="flex flex-col gap-3 border-b border-[#dfe5e6] bg-[#f4f7f7] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-2.5">
+            <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-[#376875]" aria-hidden="true" />
+            <div>
+              <h2 id="daily-log-overview-title" className="text-sm font-semibold text-[#131416]">Daily log overview</h2>
+              <p className="mt-0.5 text-xs text-[#5d5f60]">
+                Entries already saved for <span className="font-medium tabular-nums text-[#313537]">{dateStr || "the selected date"}</span>
+              </p>
+            </div>
+          </div>
+          <div className="flex items-baseline gap-2 text-xs tabular-nums text-[#5d5f60]">
+            <span className="font-medium text-[#313537]">
+              {isLoadingDailyRecords ? "Loading…" : `${dailyRecords.length} ${dailyRecords.length === 1 ? "entry" : "entries"}`}
+            </span>
+            {!isLoadingDailyRecords && <span>{dailyWorkerCount} {dailyWorkerCount === 1 ? "worker" : "workers"}</span>}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[680px] table-fixed text-left text-sm">
+            <caption className="sr-only">Saved shift logs for the selected date</caption>
+            <thead className="text-xs font-normal text-[#5d5f60]">
+              <tr>
+                <th scope="col" className="w-[24%] px-4 py-2.5 font-medium">Factory</th>
+                <th scope="col" className="w-[19%] px-4 py-2.5 font-medium">Supplier</th>
+                <th scope="col" className="px-4 py-2.5 font-medium">Assigned workers</th>
+                <th scope="col" className="w-[12%] px-4 py-2.5 text-right font-medium">Total</th>
+              </tr>
+            </thead>
+            <tbody className="text-[#313537]">
+              {isLoadingDailyRecords && (
+                <tr>
+                  <td colSpan={4} className="border-t border-[#edf0f0] px-4 py-4 text-sm text-[#5d5f60]">Loading saved logs for this date…</td>
+                </tr>
+              )}
+              {!isLoadingDailyRecords && dailyRecords.length === 0 && (
+                <tr>
+                  <td colSpan={4} className="border-t border-[#edf0f0] px-4 py-4 text-sm text-[#5d5f60]">No shift logs have been added for this date yet.</td>
+                </tr>
+              )}
+              {!isLoadingDailyRecords && dailyRecords.map((record) => {
+                const workerNames = record.persons?.map((person) => person.name).filter(Boolean).join(", ") || "—";
+                return (
+                  <tr key={record.id} className="border-t border-[#edf0f0] align-top">
+                    <td className="truncate px-4 py-3 font-medium" title={record.factoryName}>{record.factoryName || "—"}</td>
+                    <td className="truncate px-4 py-3 text-[#5d5f60]" title={record.supplier || undefined}>{record.supplier || "—"}</td>
+                    <td className="px-4 py-3 text-[#5d5f60]" title={workerNames}>{workerNames}</td>
+                    <td className="px-4 py-3 text-right font-medium tabular-nums">{record.personsCount}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* Date Field */}
         <div>
@@ -316,18 +403,25 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
 
         <div>
           <label htmlFor="supplier" className="mb-1.5 block text-sm font-medium text-[#131416]">Supplier <span className="text-xs font-normal text-[#5d5f60]">(optional)</span></label>
-          <input
+          <select
             id="supplier"
-            list="supplier-options"
-            value={supplier}
-            onChange={(e) => setSupplier(e.target.value)}
-            placeholder="Select or enter supplier"
-            maxLength={200}
+            value={isOtherSupplier ? "__other__" : supplier}
+            onChange={(e) => handleSupplierSelectionChange(e.target.value)}
             className="w-full rounded-md border border-[#cdced1] bg-white px-3.5 py-2.5 text-sm text-[#131416] focus:border-[#1b6c80] focus:outline-none focus:ring-2 focus:ring-[#1b6c80]/20"
-          />
-          <datalist id="supplier-options">
-            {supplierOptions.map((option) => <option key={option} value={option} />)}
-          </datalist>
+          >
+            <option value="">Select supplier (optional)</option>
+            {supplierOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+            <option value="__other__">Other supplier…</option>
+          </select>
+          {isOtherSupplier && (
+            <input
+              value={supplier}
+              onChange={(e) => setSupplier(e.target.value)}
+              placeholder="Enter supplier name"
+              maxLength={200}
+              className="mt-2 w-full rounded-md border border-[#cdced1] bg-white px-3.5 py-2.5 text-sm text-[#131416] focus:border-[#1b6c80] focus:outline-none focus:ring-2 focus:ring-[#1b6c80]/20"
+            />
+          )}
         </div>
       </div>
 
