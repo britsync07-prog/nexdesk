@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { Header } from "@/components/header";
 import { IOSInstallGuide } from "@/components/ios-install-guide";
+import { ConfirmationDialog } from "@/components/confirmation-dialog";
 import { ALL_WORKERS, DEFAULT_SUPPLIERS, parseManagedListOptions } from "@/lib/workforce";
 import { AttendanceColors, DEFAULT_ATTENDANCE_COLORS, normalizeAttendanceColors } from "@/lib/attendance-colors";
 import {
@@ -50,6 +51,13 @@ interface CustomColumnItem {
   required: boolean;
 }
 
+interface PendingConfirmation {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void>;
+}
+
 export default function SettingsPage() {
   const router = useRouter();
 
@@ -76,6 +84,8 @@ export default function SettingsPage() {
   const [isSavingSuppliers, setIsSavingSuppliers] = useState(false);
   const [attendanceColors, setAttendanceColors] = useState<AttendanceColors>(DEFAULT_ATTENDANCE_COLORS);
   const [isSavingAttendanceColors, setIsSavingAttendanceColors] = useState(false);
+  const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
+  const [isConfirming, setIsConfirming] = useState(false);
 
   const loadSettingsData = useCallback(async () => {
     setIsLoading(true);
@@ -248,21 +258,31 @@ export default function SettingsPage() {
     }
   };
 
-  const addEmployee = async () => {
+  const addEmployee = () => {
     const name = employeeName.trim();
     if (!name) return;
     if (employees.some((employee) => employee.toLowerCase() === name.toLowerCase())) {
       setMessage({ type: "error", text: `Worker "${name}" is already in the list.` });
       return;
     }
-    if (!confirm(`Do you want to add worker "${name}"?`)) return;
-    await saveEmployees([...employees, name], `Worker "${name}" added.`);
-    setEmployeeName("");
+    setPendingConfirmation({
+      title: "Add worker?",
+      description: `Do you want to add worker "${name}"?`,
+      confirmLabel: "Add worker",
+      onConfirm: async () => {
+        await saveEmployees([...employees, name], `Worker "${name}" added.`);
+        setEmployeeName("");
+      },
+    });
   };
 
-  const removeEmployee = async (employee: string) => {
-    if (!confirm(`Do you want to remove worker "${employee}"?`)) return;
-    await saveEmployees(employees.filter((item) => item !== employee), `Worker "${employee}" removed.`);
+  const removeEmployee = (employee: string) => {
+    setPendingConfirmation({
+      title: "Remove worker?",
+      description: `Do you want to remove worker "${employee}"?`,
+      confirmLabel: "Remove worker",
+      onConfirm: () => saveEmployees(employees.filter((item) => item !== employee), `Worker "${employee}" removed.`),
+    });
   };
 
   const saveSuppliers = async (nextSuppliers: string[], successMessage: string) => {
@@ -285,21 +305,31 @@ export default function SettingsPage() {
     }
   };
 
-  const addSupplier = async () => {
+  const addSupplier = () => {
     const name = supplierName.trim();
     if (!name) return;
     if (suppliers.some((supplier) => supplier.toLowerCase() === name.toLowerCase())) {
       setMessage({ type: "error", text: `Supplier "${name}" already exists.` });
       return;
     }
-    if (!confirm(`Do you want to add supplier "${name}"?`)) return;
-    await saveSuppliers([...suppliers, name], `Supplier "${name}" added.`);
-    setSupplierName("");
+    setPendingConfirmation({
+      title: "Add supplier?",
+      description: `Do you want to add supplier "${name}"?`,
+      confirmLabel: "Add supplier",
+      onConfirm: async () => {
+        await saveSuppliers([...suppliers, name], `Supplier "${name}" added.`);
+        setSupplierName("");
+      },
+    });
   };
 
-  const removeSupplier = async (supplier: string) => {
-    if (!confirm(`Do you want to remove supplier "${supplier}"?`)) return;
-    await saveSuppliers(suppliers.filter((item) => item !== supplier), `Supplier "${supplier}" removed.`);
+  const removeSupplier = (supplier: string) => {
+    setPendingConfirmation({
+      title: "Remove supplier?",
+      description: `Do you want to remove supplier "${supplier}"?`,
+      confirmLabel: "Remove supplier",
+      onConfirm: () => saveSuppliers(suppliers.filter((item) => item !== supplier), `Supplier "${supplier}" removed.`),
+    });
   };
 
   const saveAttendanceColors = async () => {
@@ -321,18 +351,38 @@ export default function SettingsPage() {
     }
   };
 
-  const handleDeleteColumn = async (col: CustomColumnItem) => {
-    if (!confirm(`Delete custom column "${col.name}"? Historical record values will be safely retained.`)) {
-      return;
-    }
+  const deleteColumn = async (col: CustomColumnItem) => {
     try {
       const res = await fetch(`/api/custom-columns/${col.id}`, { method: "DELETE" });
       if (res.ok) {
         setCustomColumns((prev) => prev.filter((c) => c.id !== col.id));
         setMessage({ type: "success", text: `Column "${col.name}" removed.` });
+      } else {
+        const data = await res.json();
+        setMessage({ type: "error", text: data.error || "Failed to delete column." });
       }
     } catch {
-      alert("Failed to delete column");
+      setMessage({ type: "error", text: "Failed to delete column." });
+    }
+  };
+
+  const handleDeleteColumn = (col: CustomColumnItem) => {
+    setPendingConfirmation({
+      title: "Delete custom column?",
+      description: `Delete custom column "${col.name}"? Historical record values will be safely retained.`,
+      confirmLabel: "Delete column",
+      onConfirm: () => deleteColumn(col),
+    });
+  };
+
+  const confirmPendingAction = async () => {
+    if (!pendingConfirmation) return;
+    setIsConfirming(true);
+    try {
+      await pendingConfirmation.onConfirm();
+      setPendingConfirmation(null);
+    } finally {
+      setIsConfirming(false);
     }
   };
 
@@ -350,6 +400,15 @@ export default function SettingsPage() {
     <div className="nex-app min-h-screen bg-[#e4eae6] p-2 md:pl-[236px]">
       <Header onOpenInstallGuide={() => setShowInstallGuide(true)} />
       <IOSInstallGuide isOpen={showInstallGuide} onClose={() => setShowInstallGuide(false)} />
+      <ConfirmationDialog
+        isOpen={Boolean(pendingConfirmation)}
+        title={pendingConfirmation?.title || "Confirm action"}
+        description={pendingConfirmation?.description || ""}
+        confirmLabel={pendingConfirmation?.confirmLabel || "Confirm"}
+        isBusy={isConfirming}
+        onConfirm={confirmPendingAction}
+        onCancel={() => setPendingConfirmation(null)}
+      />
 
       <div className="mx-auto min-h-[calc(100svh-1rem)] max-w-5xl rounded-[16px] border border-[#e8eaec] bg-white px-4 py-6 space-y-6 md:px-8">
         <div>

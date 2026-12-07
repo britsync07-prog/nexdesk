@@ -21,14 +21,16 @@ export function PDFExportButton({
   attendanceColors,
 }: PDFExportButtonProps) {
   const [isExporting, setIsExporting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleExport = async () => {
     if (records.length === 0) {
-      alert("No records match the active filters to export.");
+      setErrorMessage("No records match the active filters to export.");
       return;
     }
 
     setIsExporting(true);
+    setErrorMessage(null);
     try {
       // Yield to main thread so loading spinner renders
       await new Promise((r) => setTimeout(r, 50));
@@ -41,30 +43,33 @@ export function PDFExportButton({
 
       doc.save(`ShiftLog_Report_${filenameDate}.pdf`);
     } catch (err: unknown) {
-      alert("Failed to generate PDF: " + (err instanceof Error ? err.message : String(err)));
+      setErrorMessage("Failed to generate PDF: " + (err instanceof Error ? err.message : String(err)));
     } finally {
       setIsExporting(false);
     }
   };
 
   return (
-    <button
-      type="button"
-      onClick={handleExport}
-      disabled={isExporting || records.length === 0}
-      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-semibold border border-zinc-700/80 active:scale-95 transition-all shadow-sm disabled:opacity-40 disabled:pointer-events-none"
-    >
-      {isExporting ? (
-        <>
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
-          <span>Generating PDF...</span>
-        </>
-      ) : (
-        <>
-          <Download className="w-3.5 h-3.5 text-blue-400" />
-          <span>Export Filtered PDF</span>
-        </>
-      )}
-    </button>
+    <div className="space-y-2">
+      <button
+        type="button"
+        onClick={handleExport}
+        disabled={isExporting || records.length === 0}
+        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-semibold border border-zinc-700/80 active:scale-95 transition-all shadow-sm disabled:opacity-40 disabled:pointer-events-none"
+      >
+        {isExporting ? (
+          <>
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
+            <span>Generating PDF...</span>
+          </>
+        ) : (
+          <>
+            <Download className="w-3.5 h-3.5 text-blue-400" />
+            <span>Export Filtered PDF</span>
+          </>
+        )}
+      </button>
+      {errorMessage && <p className="text-xs text-red-400" role="alert">{errorMessage}</p>}
+    </div>
   );
 }

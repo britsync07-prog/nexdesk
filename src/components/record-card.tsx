@@ -39,6 +39,7 @@ export function RecordCard({ record, onDelete }: RecordCardProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   let customMap: Record<string, string> = {};
   if (record.customValues) {
@@ -51,14 +52,17 @@ export function RecordCard({ record, onDelete }: RecordCardProps) {
 
   const handleDelete = async () => {
     setIsDeleting(true);
+    setDeleteError(null);
     try {
       const res = await fetch(`/api/records/${record.id}`, { method: "DELETE" });
       if (res.ok && onDelete) {
         setShowDeleteConfirm(false);
         onDelete(record.id);
+      } else if (!res.ok) {
+        setDeleteError("Failed to delete record. Please try again.");
       }
     } catch {
-      alert("Failed to delete record.");
+      setDeleteError("Failed to delete record. Please try again.");
     } finally {
       setIsDeleting(false);
     }
@@ -192,7 +196,7 @@ export function RecordCard({ record, onDelete }: RecordCardProps) {
           </Link>
           <button
             type="button"
-            onClick={() => setShowDeleteConfirm(true)}
+            onClick={() => { setDeleteError(null); setShowDeleteConfirm(true); }}
             disabled={isDeleting}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800 transition-colors disabled:opacity-50"
             title="Delete Record"
@@ -214,6 +218,7 @@ export function RecordCard({ record, onDelete }: RecordCardProps) {
             <p className="mt-2 text-sm text-[#5d5f60]">
               This will permanently delete the {record.dateStr} record for {record.factoryName}.
             </p>
+            {deleteError && <p className="mt-3 text-sm text-red-600" role="alert">{deleteError}</p>}
             <div className="mt-5 flex justify-end gap-3">
               <button
                 type="button"

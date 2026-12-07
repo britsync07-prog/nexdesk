@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { PersonCounter } from "./person-counter";
 import { AutocompleteInput } from "./autocomplete-input";
+import { ConfirmationDialog } from "./confirmation-dialog";
 import { CheckCircle2, AlertCircle, ClipboardList, Loader2, Pencil, Trash2 } from "lucide-react";
 import { ALL_WORKERS, DEFAULT_SUPPLIERS, parseManagedListOptions } from "@/lib/workforce";
 
@@ -103,6 +104,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   const [isLoadingDailyRecords, setIsLoadingDailyRecords] = useState(false);
   const [dailyRecordsRevision, setDailyRecordsRevision] = useState(0);
   const [deletingRecordId, setDeletingRecordId] = useState<string | null>(null);
+  const [recordPendingDeletion, setRecordPendingDeletion] = useState<DailyRecord | null>(null);
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => {
     if (initialRecord?.customValues) {
       try {
@@ -248,8 +250,6 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   };
 
   const handleDeleteDailyRecord = async (record: DailyRecord) => {
-    if (!window.confirm(`Delete the shift record for ${record.factoryName}? This cannot be undone.`)) return;
-
     setErrorMessage(null);
     setSuccessMessage(null);
     setDeletingRecordId(record.id);
@@ -264,6 +264,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
       setErrorMessage(err instanceof Error ? err.message : "An unexpected error occurred.");
     } finally {
       setDeletingRecordId(null);
+      setRecordPendingDeletion(null);
     }
   };
 
@@ -341,6 +342,15 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6 pb-12">
+      <ConfirmationDialog
+        isOpen={Boolean(recordPendingDeletion)}
+        title="Delete shift record?"
+        description={recordPendingDeletion ? `Delete the shift record for ${recordPendingDeletion.factoryName}? This cannot be undone.` : ""}
+        confirmLabel="Delete record"
+        isBusy={Boolean(deletingRecordId)}
+        onConfirm={() => recordPendingDeletion ? handleDeleteDailyRecord(recordPendingDeletion) : undefined}
+        onCancel={() => setRecordPendingDeletion(null)}
+      />
       {/* Alert Messages */}
       {errorMessage && (
         <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-300 text-xs flex items-center gap-2">
@@ -404,14 +414,16 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
                     <td className="truncate px-4 py-3 text-[#5d5f60]" title={record.supplier || undefined}>{record.supplier || "—"}</td>
                     <td className="px-4 py-3 text-[#5d5f60]" title={workerNames}>{workerNames}</td>
                     <td className="px-4 py-3 text-right">
-                      <Link href={`/add-record?edit=${encodeURIComponent(record.id)}`} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#1b6c80] hover:bg-[#e8f2f4] hover:text-[#125467]">
-                        <Pencil className="h-3 w-3" aria-hidden="true" />
-                        Edit
-                      </Link>
-                      <button type="button" onClick={() => void handleDeleteDailyRecord(record)} disabled={deletingRecordId === record.id} className="ml-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#b33a3a] hover:bg-[#fceaea] hover:text-[#8f2424] disabled:cursor-not-allowed disabled:opacity-50">
-                        <Trash2 className="h-3 w-3" aria-hidden="true" />
-                        {deletingRecordId === record.id ? "Deleting" : "Delete"}
-                      </button>
+                      <div className="flex flex-nowrap justify-end gap-1 whitespace-nowrap">
+                        <Link href={`/add-record?edit=${encodeURIComponent(record.id)}`} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#1b6c80] hover:bg-[#e8f2f4] hover:text-[#125467]">
+                          <Pencil className="h-3 w-3" aria-hidden="true" />
+                          Edit
+                        </Link>
+                        <button type="button" onClick={() => setRecordPendingDeletion(record)} disabled={deletingRecordId === record.id} className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#b33a3a] hover:bg-[#fceaea] hover:text-[#8f2424] disabled:cursor-not-allowed disabled:opacity-50">
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
