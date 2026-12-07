@@ -41,6 +41,7 @@ interface DailyRecord {
 }
 
 const LAST_ENTRY_DATE_KEY = "nexdesk:last-entry-date";
+const SAVE_TOAST_KEY = "nexdesk:save-success-message";
 
 function localDateString() {
   const date = new Date();
@@ -65,6 +66,26 @@ function defaultEntryDate(initialDate?: string) {
     window.localStorage.removeItem(LAST_ENTRY_DATE_KEY);
   }
   return today;
+}
+
+function takePendingSaveToast() {
+  if (typeof window === "undefined") return null;
+
+  try {
+    const message = window.sessionStorage.getItem(SAVE_TOAST_KEY);
+    window.sessionStorage.removeItem(SAVE_TOAST_KEY);
+    return message;
+  } catch {
+    return null;
+  }
+}
+
+function rememberSaveToast(message: string) {
+  try {
+    window.sessionStorage.setItem(SAVE_TOAST_KEY, message);
+  } catch {
+    // Ignore unavailable browser storage.
+  }
 }
 
 export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
@@ -119,8 +140,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   // UI state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [formFieldsKey, setFormFieldsKey] = useState(0);
+  const [successMessage, setSuccessMessage] = useState<string | null>(() => takePendingSaveToast());
 
   useEffect(() => {
     if (!successMessage) return;
@@ -246,18 +266,6 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     setCustomValues((prev) => ({ ...prev, [key]: val }));
   };
 
-  const resetNewRecordForm = () => {
-    setFactoryName("");
-    setSupplier("");
-    setIsOtherSupplier(false);
-    setPersonsCount(1);
-    setPersonNames(Array(20).fill(""));
-    setOtherWorkerIndexes(new Set());
-    setRemarks("");
-    setCustomValues({});
-    setFormFieldsKey((key) => key + 1);
-  };
-
   const handleDeleteDailyRecord = async (record: DailyRecord) => {
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -331,16 +339,13 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
         throw new Error(data.error || "Failed to save record.");
       }
 
-      setSuccessMessage(isEditing ? "Shift record updated." : "Shift record saved.");
-
-      if (!isEditing) {
-        resetNewRecordForm();
-      }
+      const successText = isEditing ? "Shift record updated." : "Shift record saved.";
+      rememberSaveToast(successText);
 
       if (onSuccess) {
         onSuccess(data.record.id);
       } else {
-        setDailyRecordsRevision((revision) => revision + 1);
+        window.location.assign(isEditing ? "/add-record" : window.location.href);
       }
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : "An unexpected error occurred.");
@@ -350,7 +355,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   };
 
   return (
-    <form key={formFieldsKey} onSubmit={handleSubmit} className="space-y-6 pb-12">
+    <form onSubmit={handleSubmit} className="space-y-6 pb-12">
       <ConfirmationDialog
         isOpen={Boolean(recordPendingDeletion)}
         title="Delete shift record?"
