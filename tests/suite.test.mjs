@@ -1,3 +1,7 @@
+// End-to-end verification suite for NexDesk.
+// Exercises database tenant isolation, headcount limits, input validation, custom columns,
+// filtering, PDF generation, and PWA assets using temporary users that are removed afterwards.
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -6,12 +10,15 @@ import { PrismaClient } from "@prisma/client";
 import { generateShiftLogPDF } from "../src/lib/pdf.ts";
 import { parseRecordInput } from "../src/lib/record-validation.ts";
 
+// Shared Prisma client used by the test cases; disconnected in the after hook.
 const prisma = new PrismaClient();
 
+// Ensure the database connection is released once all tests finish.
 test.after(async () => {
   await prisma.$disconnect();
 });
 
+// Outer suite creates temporary tenant users, runs numbered sub-tests, and removes the users at the end.
 test("ShiftLog Full Automated Verification Suite", async (t) => {
   // Test User A and User B for isolation testing
   const testUserAId = "test_user_a_" + Date.now();
@@ -19,6 +26,7 @@ test("ShiftLog Full Automated Verification Suite", async (t) => {
 
   let userA, userB;
 
+  // Verify that records created for one user are never visible to another user.
   await t.test("1. Database & Multi-Tenant User Isolation", async () => {
     userA = await prisma.user.create({
       data: {
@@ -78,6 +86,7 @@ test("ShiftLog Full Automated Verification Suite", async (t) => {
     assert.equal(recordsA[0].persons.length, 2);
   });
 
+  // Check the minimum and maximum allowed crew sizes and their generated person rows.
   await t.test("2. Headcount Range (1 to 20) & Dynamic Personnel Inputs", async () => {
     // Test boundary: 1 person
     const rec1 = await prisma.shiftRecord.create({
@@ -125,6 +134,7 @@ test("ShiftLog Full Automated Verification Suite", async (t) => {
     assert.equal(rec20.persons[19].personIndex, 20);
   });
 
+  // Ensure the shared record validator accepts valid payloads and rejects bad dates and headcounts.
   await t.test("3. Request validation rejects malformed production input", () => {
     const valid = parseRecordInput({
       dateStr: "2026-10-27",
@@ -143,6 +153,7 @@ test("ShiftLog Full Automated Verification Suite", async (t) => {
     assert.throws(() => parseRecordInput({ ...valid, personsCount: 21 }));
   });
 
+  // Confirm stored worker names can be queried and matched by prefix.
   await t.test("4. Intelligent Historical Autocomplete Suggestions", async () => {
     // Add records with person names: 'Tuhin', 'Tuhel', 'Fatima', 'Tariq'
     const people = await prisma.recordPerson.findMany({
@@ -159,6 +170,7 @@ test("ShiftLog Full Automated Verification Suite", async (t) => {
     assert.ok(prefixMatches.includes("tuhin"));
   });
 
+  // Create a custom column and verify its value round-trips through a shift record's JSON field.
   await t.test("5. Custom Columns Management & Persistence", async () => {
     const col = await prisma.customColumn.create({
       data: {
@@ -193,6 +205,7 @@ test("ShiftLog Full Automated Verification Suite", async (t) => {
     assert.equal(parsedValues.machine_line, "Line #4-Turbo");
   });
 
+  // Exercise combined date-range/factory/shift filters and person-name filtering.
   await t.test("6. Multi-Criteria Combined Filtering", async () => {
     // Filter by Date Range AND Factory AND Shift
     const filteredRecords = await prisma.shiftRecord.findMany({
@@ -222,6 +235,7 @@ test("ShiftLog Full Automated Verification Suite", async (t) => {
     assert.equal(personFiltered[0].dateStr, "2026-10-25");
   });
 
+  // Generate a sample report and verify it contains the PDF magic header and meaningful byte size.
   await t.test("7. Professional PDF Generation & Layout Engine", async () => {
     const sampleRecords = [
       {
@@ -259,6 +273,7 @@ test("ShiftLog Full Automated Verification Suite", async (t) => {
     assert.equal(pdfHeader, "%PDF-", "Generated document must contain valid PDF magic bytes");
   });
 
+  // Ensure required manifest, service worker, and icon assets exist for the installable PWA.
   await t.test("8. PWA Manifest & Service Worker Verification", async () => {
     const manifestPath = path.resolve(process.cwd(), "public/manifest.json");
     assert.ok(fs.existsSync(manifestPath), "public/manifest.json must exist");

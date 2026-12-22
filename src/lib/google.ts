@@ -1,13 +1,19 @@
+// Google OAuth and Google Sheets synchronization helpers for the legacy API.
+// Builds OAuth URLs, refreshes encrypted tokens, creates and finds spreadsheets,
+// pushes individual shift records, and imports sheet rows back into Prisma.
+
 import { google } from "googleapis";
 import { prisma } from "./prisma";
 import { decryptSecret, encryptSecret } from "./secrets";
 import { isValidDateString } from "./record-validation";
 
+// OAuth client credentials and callback URL shared by all Google API calls.
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "";
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || "";
 const GOOGLE_REDIRECT_URI =
   process.env.GOOGLE_REDIRECT_URI || "http://localhost:3000/api/auth/google/callback";
 
+// Least-privilege scopes needed for identity, Drive file access, and Sheets editing.
 export const REQUIRED_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
@@ -16,6 +22,7 @@ export const REQUIRED_SCOPES = [
   "https://www.googleapis.com/auth/spreadsheets",
 ];
 
+// Canonical spreadsheet column headers expected in every synced sheet.
 export const STANDARD_HEADERS = [
   "Record ID",
   "Date",
@@ -27,6 +34,7 @@ export const STANDARD_HEADERS = [
   "Remarks",
 ];
 
+// Creates a fresh OAuth2 client configured with the app credentials and callback.
 export function getOAuth2Client() {
   return new google.auth.OAuth2(
     GOOGLE_CLIENT_ID,
@@ -35,6 +43,8 @@ export function getOAuth2Client() {
   );
 }
 
+// Builds the Google consent URL requesting offline access so a refresh token is issued.
+// Input: optional OAuth state value. Returns the authorization URL string.
 export function getAuthUrl(state?: string): string {
   const oauth2Client = getOAuth2Client();
   return oauth2Client.generateAuthUrl({
@@ -45,16 +55,20 @@ export function getAuthUrl(state?: string): string {
   });
 }
 
+// Loads the user's stored integration, decrypts its tokens, and returns an OAuth client.
+// Input: userId. Returns { oauth2Client, integration }; throws when not connected.
 export async function getAuthenticatedClient(userId: string) {
   const integration = await prisma.googleIntegration.findUnique({
     where: { userId },
   });
 
+  // A refresh token is mandatory because access tokens expire quickly.
   if (!integration || !integration.refreshToken) {
     throw new Error("Google integration not connected or refresh token missing.");
   }
 
   const oauth2Client = getOAuth2Client();
+  // Seed the client with decrypted credentials; encrypted fields in the DB are never exposed.
   oauth2Client.setCredentials({
     access_token: decryptSecret(integration.accessToken) || undefined,
     refresh_token: decryptSecret(integration.refreshToken),
@@ -62,6 +76,7 @@ export async function getAuthenticatedClient(userId: string) {
   });
 
   // Handle token refreshing
+  // Persist rotated tokens back to the database whenever the client refreshes them.
   oauth2Client.on("tokens", async (tokens) => {
     await prisma.googleIntegration.update({
       where: { userId },
@@ -79,6 +94,7 @@ export async function getAuthenticatedClient(userId: string) {
 /**
  * Searches user's Google Drive for existing spreadsheets matching the title.
  */
+// Inputs: userId and optional spreadsheet title. Returns matching Drive file metadata array.
 export async function searchSpreadsheets(userId: string, title = "ShiftLog Records") {
   const { oauth2Client } = await getAuthenticatedClient(userId);
   const drive = google.drive({ version: "v3", auth: oauth2Client });
@@ -97,11 +113,14 @@ export async function searchSpreadsheets(userId: string, title = "ShiftLog Recor
 /**
  * Creates a brand new Google Spreadsheet with canonical "Records" sheet and headers.
  */
+// Inputs: userId and optional spreadsheet title. Persists integration metadata and an audit log;
+// returns { spreadsheetId, name, webViewLink }.
 export async function createDesignatedSpreadsheet(userId: string, title = "ShiftLog Records") {
   const { oauth2Client } = await getAuthenticatedClient(userId);
   const sheets = google.sheets({ version: "v4", auth: oauth2Client });
 
   // Retrieve any custom columns for this user to append to the canonical headers
+  // CONFIG columns hold app settings rather than sheet data, so they are excluded.
   const customColumns = await prisma.customColumn.findMany({
     where: { userId, isDeleted: false, type: { not: "CONFIG" } },
     orderBy: { order: "asc" },
@@ -131,6 +150,7 @@ export async function createDesignatedSpreadsheet(userId: string, title = "Shift
   }
 
   // Insert Header Row with styling
+  // Write headers to row 1; USER_ENTERED lets Sheets interpret values like a pasted row.
   await sheets.spreadsheets.values.update({
     spreadsheetId,
     range: "Records!A1",
@@ -141,6 +161,7 @@ export async function createDesignatedSpreadsheet(userId: string, title = "Shift
   });
 
   // Update integration in database
+  // Record the new spreadsheet id and reset sync error state after successful creation.
   await prisma.googleIntegration.update({
     where: { userId },
     data: {
@@ -168,6 +189,8 @@ export async function createDesignatedSpreadsheet(userId: string, title = "Shift
 /**
  * Synchronize a single ShiftRecord to the connected Google Spreadsheet.
  */
+// Inputs: userId and recordId. Upserts the row, updates sync status/audit fields, and returns
+// { success: true }; on failure marks the record and integration as errored before rethrowing.
 export async function syncRecordToSheet(userId: string, recordId: string) {
   try {
     const { oauth2Client, integration } = await getAuthenticatedClient(userId);
@@ -175,6 +198,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
       throw new Error("No spreadsheet connected for this user.");
     }
 
+    // Scope the record lookup to the owning user and load worker rows in slot order.
     const record = await prisma.shiftRecord.findFirst({
       where: { id: recordId, userId },
       include: { persons: { orderBy: { personIndex: "asc" } } },
@@ -182,6 +206,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
 
     if (!record) throw new Error("Record not found.");
 
+    // Load user custom columns in display order so headers stay aligned with data.
     const customColumns = await prisma.customColumn.findMany({
       where: { userId, isDeleted: false, type: { not: "CONFIG" } },
       orderBy: { order: "asc" },
@@ -190,6 +215,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
     const sheets = google.sheets({ version: "v4", auth: oauth2Client });
     const spreadsheetId = integration.spreadsheetId;
     const sheetTabName = integration.sheetTabName || "Records";
+    // Quote the tab name and escape embedded single quotes for A1 notation.
     const sheetRange = `'${sheetTabName.replace(/'/g, "''")}'`;
 
     // Read current headers to map columns accurately
@@ -198,6 +224,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
       range: `${sheetRange}!1:1`,
     });
 
+    // Treat a missing header row as an empty sheet and initialize the full header set.
     let currentHeaders: string[] = headerRes.data.values?.[0] || [];
     if (currentHeaders.length === 0) {
       // Re-initialize headers if empty
@@ -209,6 +236,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
         requestBody: { values: [currentHeaders] },
       });
     } else {
+      // Append any newly added required headers to the end of row 1 before writing data.
       const requiredHeaders = [...STANDARD_HEADERS, ...customColumns.map((column) => column.name)];
       const missingHeaders = requiredHeaders.filter((header) => !currentHeaders.includes(header));
       if (missingHeaders.length > 0) {
@@ -223,6 +251,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
     }
 
     // Build row values
+    // Join available worker names and parse stored custom field JSON safely.
     const personNamesStr = record.persons.map((p) => p.name).filter(Boolean).join(", ");
     let customMap: Record<string, string> = {};
     if (record.customValues) {
@@ -230,9 +259,11 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
         customMap = JSON.parse(record.customValues);
       } catch {
         // ignore
+        // Malformed JSON is treated as no custom values so the sync can continue.
       }
     }
 
+    // Map canonical field names to values before aligning them to actual sheet headers.
     const rowData: Record<string, string | number> = {
       "Record ID": record.id,
       "Date": record.dateStr,
@@ -258,6 +289,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
       range: `${sheetRange}!A:A`,
     });
 
+    // Scan column A for the record id; index 0 is the header row, values are 1-based.
     const idRows = idColumnRes.data.values || [];
     let existingRowIndex = -1;
     for (let i = 1; i < idRows.length; i++) {
@@ -287,6 +319,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
     }
 
     // Mark as synchronized in database
+    // Clear any previous sync error after both the sheet write and status update succeed.
     await prisma.shiftRecord.update({
       where: { id: record.id },
       data: {
@@ -307,6 +340,7 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
 
     return { success: true };
   } catch (error: unknown) {
+    // Capture the error message, persist failure state for the record and integration, then rethrow.
     const errorMsg = error instanceof Error ? error.message : "Sync failed";
     await prisma.shiftRecord.update({
       where: { id: recordId },
@@ -331,6 +365,8 @@ export async function syncRecordToSheet(userId: string, recordId: string) {
 /**
  * Reads existing spreadsheet rows and imports missing records into the database.
  */
+// Input: userId. Reads the connected sheet, imports rows whose date is valid and don't already
+// exist for the user, logs an IMPORT audit entry, and returns { importedCount } (or a message).
 export async function importFromSheet(userId: string) {
   const { oauth2Client, integration } = await getAuthenticatedClient(userId);
   if (!integration.spreadsheetId) {
@@ -340,8 +376,10 @@ export async function importFromSheet(userId: string) {
   const sheets = google.sheets({ version: "v4", auth: oauth2Client });
   const spreadsheetId = integration.spreadsheetId;
   const sheetTabName = integration.sheetTabName || "Records";
+  // Quote the tab name and escape embedded single quotes for A1 notation.
   const sheetRange = `'${sheetTabName.replace(/'/g, "''")}'`;
 
+  // Read columns A-Z from the data tab; row 0 is assumed to contain headers.
   const response = await sheets.spreadsheets.values.get({
     spreadsheetId,
     range: `${sheetRange}!A:Z`,
@@ -352,12 +390,14 @@ export async function importFromSheet(userId: string) {
     return { importedCount: 0, message: "No data rows found in sheet." };
   }
 
+  // Build a lowercase header-name to column-index map so column order can vary.
   const headers = rows[0].map((h: string) => h.trim());
   const headerMap: Record<string, number> = {};
   headers.forEach((h: string, idx: number) => {
     headerMap[h.toLowerCase()] = idx;
   });
 
+  // Resolve standard column indexes; undefined means the header is absent in the sheet.
   const idCol = headerMap["record id"];
   const dateCol = headerMap["date"];
   const factoryCol = headerMap["factory name"];
@@ -373,10 +413,12 @@ export async function importFromSheet(userId: string) {
 
   let importedCount = 0;
 
+  // Process each data row, skipping blank rows, invalid dates, and existing records.
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
     if (!row || row.length === 0) continue;
 
+    // Extract trimmed cell values with defaults for missing optional columns.
     const rowRecordId = idCol !== undefined ? String(row[idCol] || "").trim() : "";
     const rowDateStr = dateCol !== undefined ? String(row[dateCol] || "").trim() : "";
     const rowFactory = factoryCol !== undefined ? String(row[factoryCol] || "").trim() : "Factory 1";
@@ -393,9 +435,11 @@ export async function importFromSheet(userId: string) {
       })
     );
 
+    // Skip rows without a valid YYYY-MM-DD date.
     if (!isValidDateString(rowDateStr)) continue;
 
     // Check if record already exists in database
+    // Prefer the sheet's Record ID; fall back to matching user + date + factory.
     let existing = null;
     if (rowRecordId) {
       existing = await prisma.shiftRecord.findFirst({
@@ -419,10 +463,12 @@ export async function importFromSheet(userId: string) {
     }
 
     // Split person names
+    // Comma-separated names become numbered person rows; clamp the headcount to 1..20.
     const names = rowNamesStr
       ? rowNamesStr.split(",").map((n) => n.trim()).filter(Boolean)
       : [];
 
+    // Normalize to UTC midnight to match records created through the API.
     const validDate = new Date(`${rowDateStr}T00:00:00.000Z`);
 
     await prisma.shiftRecord.create({
@@ -450,6 +496,7 @@ export async function importFromSheet(userId: string) {
     importedCount++;
   }
 
+  // Record the import run in the audit log and return the number of created records.
   await prisma.syncAuditLog.create({
     data: {
       userId,

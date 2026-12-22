@@ -1,3 +1,7 @@
+// Expandable shift record card used in the history feed.
+// Shows record summary, sync state, worker names, custom details, edit/delete actions,
+// and an inline confirmation dialog for deletion.
+
 "use client";
 
 import { useState } from "react";
@@ -16,6 +20,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 
+// Record shape rendered by RecordCard, including sync metadata and ordered person names.
 export interface RecordItem {
   id: string;
   dateStr: string;
@@ -30,17 +35,21 @@ export interface RecordItem {
   persons: { id: string; personIndex: number; name: string }[];
 }
 
+// Props for RecordCard; onDelete notifies the parent after a successful deletion.
 interface RecordCardProps {
   record: RecordItem;
   onDelete?: (id: string) => void;
 }
 
+// Record card component. Inputs: a record and optional delete callback. Returns the collapsible card UI.
 export function RecordCard({ record, onDelete }: RecordCardProps) {
+  // UI state for expanded details and the inline delete confirmation flow.
   const [isExpanded, setIsExpanded] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // Custom column values are stored as a JSON string; malformed legacy data falls back to an empty map.
   let customMap: Record<string, string> = {};
   if (record.customValues) {
     try {
@@ -50,6 +59,7 @@ export function RecordCard({ record, onDelete }: RecordCardProps) {
     }
   }
 
+  // Delete the record through the API, close the dialog and notify the parent on success, or show an error.
   const handleDelete = async () => {
     setIsDeleting(true);
     setDeleteError(null);
@@ -68,6 +78,7 @@ export function RecordCard({ record, onDelete }: RecordCardProps) {
     }
   };
 
+  // Render the summary grid, worker tray, expandable details/custom fields, actions, and delete modal.
   return (
     <div className="rounded-2xl bg-[#121215] border border-zinc-800/90 hover:border-zinc-700/80 transition-all p-4 space-y-3 shadow-sm">
       {/* Top Meta Bar */}

@@ -1,4 +1,8 @@
+// Service worker for the NexDesk PWA. Pre-caches the app shell during install and
+// serves same-origin GET requests network-first with cache and offline fallbacks.
+
 const CACHE_NAME = "shiftlog-cache-v2";
+// Core app-shell URLs pre-cached during install.
 const STATIC_ASSETS = [
   "/",
   "/manifest.json",
@@ -7,6 +11,7 @@ const STATIC_ASSETS = [
 ];
 
 // Install event - cache core shell
+// Caches the shell assets, tolerating partial precache failures, then activates immediately.
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
@@ -19,6 +24,7 @@ self.addEventListener("install", (event) => {
 });
 
 // Activate event - cleanup stale caches
+// Clears caches from older service worker versions and takes control of open pages.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
@@ -35,6 +41,7 @@ self.addEventListener("activate", (event) => {
 });
 
 // Fetch event - Network-first with cache fallback for static assets
+// Intercepts GET requests and responds with fresh network data when available.
 self.addEventListener("fetch", (event) => {
   // Only handle GET requests
   if (event.request.method !== "GET") return;
@@ -46,6 +53,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Answer with the network request first; the catch block handles offline fallbacks.
   event.respondWith(
     fetch(event.request)
       .then((response) => {
@@ -64,6 +72,7 @@ self.addEventListener("fetch", (event) => {
           if (cachedResponse) {
             return cachedResponse;
           }
+          // Navigation requests during offline mode fall back to the cached app shell.
           if (event.request.mode === "navigate") {
             return caches.match("/");
           }

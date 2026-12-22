@@ -1,3 +1,6 @@
+// Public marketing landing page for NexDesk.
+// Rendered at / and redirects visitors who already have a session to the dashboard.
+
 "use client";
 
 import Link from "next/link";
@@ -6,9 +9,11 @@ import { useRouter } from "next/navigation";
 import { ArrowUpRight, Check, FileSpreadsheet, ShieldCheck } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 
+// Client landing page component. Takes no props and returns the marketing layout.
 export default function HomePage() {
   const router = useRouter();
 
+  // Probe the session endpoint once and redirect authenticated users; anonymous visitors stay on the page.
   useEffect(() => {
     fetch("/api/auth/session")
       .then((response) => response.json())
@@ -16,6 +21,7 @@ export default function HomePage() {
       .catch(() => {});
   }, [router]);
 
+  // Static marketing sections with sign-in calls to action and footer links.
   return (
     <div className="min-h-[100svh] bg-[#edf0ec] text-[#17201d] selection:bg-[#d7e475] selection:text-[#17201d]">
       <header className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8">

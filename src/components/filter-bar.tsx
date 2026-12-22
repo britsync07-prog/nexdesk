@@ -1,9 +1,14 @@
+// Collapsible filter bar for the shift history page.
+// Collects date, worker, factory, and supplier filters, shows active filter pills,
+// and emits updated filter state to its parent.
+
 "use client";
 
 import { useState } from "react";
 import { Filter, X, Calendar } from "lucide-react";
 import { AutocompleteInput } from "./autocomplete-input";
 
+// Complete filter state shared with the history page; filter modes switch between roster and free text.
 export interface FilterState {
   date: string;
   startDate: string;
@@ -15,6 +20,7 @@ export interface FilterState {
   workerFilterMode: "roster" | "other";
 }
 
+// Props supplied by the history page, including managed roster options for the dropdowns.
 interface FilterBarProps {
   filters: FilterState;
   onChange: (filters: FilterState) => void;
@@ -24,9 +30,13 @@ interface FilterBarProps {
   supplierOptions: string[];
 }
 
+// Filter panel component. Inputs: current filters, change/clear handlers, result count, and list options.
+// Returns the toggle header, active filter pills, and an expandable filter form.
 export function FilterBar({ filters, onChange, onClear, resultCount, workerOptions, supplierOptions }: FilterBarProps) {
+  // Controls whether the detailed filter form is expanded.
   const [isOpen, setIsOpen] = useState(false);
 
+  // Build the visible pill list from the currently set filter fields in a stable order.
   const activeFilterList: { key: keyof FilterState; label: string; value: string }[] = [];
   if (filters.date) activeFilterList.push({ key: "date", label: "Date", value: filters.date });
   if (filters.startDate) activeFilterList.push({ key: "startDate", label: "From", value: filters.startDate });
@@ -35,10 +45,13 @@ export function FilterBar({ filters, onChange, onClear, resultCount, workerOptio
   if (filters.supplier) activeFilterList.push({ key: "supplier", label: "Supplier", value: filters.supplier });
   if (filters.personName) activeFilterList.push({ key: "personName", label: "Worker", value: filters.personName });
 
+  // Clear a single filter field while leaving every other active filter untouched.
   const handleRemoveFilter = (key: keyof FilterState) => {
     onChange({ ...filters, [key]: "" });
   };
 
+  // Selecting a single day clears the date range, and choosing a range bound clears the single day.
+  // Render the filter toggle bar, active pills, and (when expanded) the filter form.
   return (
     <div className="space-y-3">
       {/* Search & Filter Header Toggle */}

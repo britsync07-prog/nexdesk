@@ -1,8 +1,12 @@
+// Accessible modal dialog that asks the user to confirm or cancel a destructive action.
+// Closes only through the provided callbacks and reflects a busy state on its buttons.
+
 "use client";
 
 import { useEffect, useRef } from "react";
 import { AlertTriangle } from "lucide-react";
 
+// Props for ConfirmationDialog; callbacks control closing and confirming.
 interface ConfirmationDialogProps {
   isOpen: boolean;
   title: string;
@@ -13,6 +17,8 @@ interface ConfirmationDialogProps {
   onCancel: () => void;
 }
 
+// Confirmation modal component. Inputs: visibility, copy, busy flag, and confirm/cancel handlers.
+// Returns a dialog element when open, or null when closed.
 export function ConfirmationDialog({
   isOpen,
   title,
@@ -24,6 +30,7 @@ export function ConfirmationDialog({
 }: ConfirmationDialogProps) {
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
 
+  // While open, support Escape-to-cancel, move focus to the confirm button, and restore focus on close.
   useEffect(() => {
     if (!isOpen) return;
 
@@ -41,8 +48,10 @@ export function ConfirmationDialog({
     };
   }, [isBusy, isOpen, onCancel]);
 
+  // Render nothing unless the dialog is open.
   if (!isOpen) return null;
 
+  // Modal backdrop, warning icon, title/description, and Cancel/Confirm buttons.
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#131416]/35 p-4" role="presentation">
       <div role="dialog" aria-modal="true" aria-labelledby="confirmation-dialog-title" aria-describedby="confirmation-dialog-description" className="w-full max-w-md rounded-xl border border-[#d9e1e3] bg-white p-5 text-[#131416] shadow-xl">

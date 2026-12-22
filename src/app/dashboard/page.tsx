@@ -1,3 +1,6 @@
+// Authenticated dashboard route for NexDesk.
+// Loads the session, recent shift records, summary totals, and Google Sheets sync state.
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -7,12 +10,15 @@ import { ArrowRight, FileSpreadsheet, Plus, Users } from "lucide-react";
 import { Header } from "@/components/header";
 import type { RecordItem } from "@/components/record-card";
 
+// Shapes of the session, sync, and aggregate payloads returned by the API routes.
 type Session = { id: string; email: string; name: string | null };
 type SyncState = { spreadsheetId?: string; spreadsheetName?: string; syncStatus?: string };
 type RecordSummary = { personnel: number };
 
+// Formatter used for the greeting date shown at the top of the dashboard.
 const today = new Intl.DateTimeFormat("en", { weekday: "long", month: "long", day: "numeric" });
 
+// Client dashboard page. Takes no props and returns totals, recent records, and sync status.
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<Session | null>(null);
@@ -21,6 +27,7 @@ export default function DashboardPage() {
   const [summary, setSummary] = useState<RecordSummary>({ personnel: 0 });
   const [sync, setSync] = useState<SyncState>({});
 
+  // Fetch session, latest records, and sync status together; redirect to login when unauthenticated or on network failure.
   useEffect(() => {
     Promise.all([
       fetch("/api/auth/session").then((response) => response.json()),
@@ -38,8 +45,10 @@ export default function DashboardPage() {
       .catch(() => router.replace("/login"));
   }, [router]);
 
+  // Cap the list to the five newest records returned by the API request above.
   const recent = records.slice(0, 5);
 
+  // Render the dashboard shell: summary cards, recent records list, and sync sidebar.
   return (
     <div className="nex-app min-h-[100svh] bg-[#e4eae6] p-2 md:pl-[236px]">
       <Header />

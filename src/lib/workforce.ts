@@ -1,3 +1,7 @@
+// Static workforce reference data and helpers for managed worker/supplier lists.
+// Supplies the built-in rosters, default suppliers, and parsing for user-customized list options.
+
+// Built-in workers grouped by factory location; also used to seed the PDF attendance roster.
 export const WORKERS_BY_LOCATION = {
   Mirpur: ["Palash", "Rezaul", "Rashed", "Polok"],
   Narshinghpur: ["Tuhin", "Mithu", "Sajinur", "Sujon", "Sakil", "Shakib", "Susanto", "Rana", "Sagor", "Likhon", "Mamun", "Hussain"],
@@ -9,6 +13,7 @@ export const ALL_WORKERS = [
   ...Object.values(WORKERS_BY_LOCATION).flat(),
 ] as const;
 
+// Default supplier names offered in the record form before a user customizes the supplier list.
 export const DEFAULT_SUPPLIERS = [
   "Xh textile",
   "Sister denim",
@@ -22,6 +27,9 @@ export const DEFAULT_SUPPLIERS = [
   "Sm denim",
 ] as const;
 
+// Parses a stored managed-list option into unique, trimmed names.
+// Inputs: JSON string (legacy string array or { items: string[] }) and default names.
+// Returns the cleaned list, merging defaults for legacy arrays or falling back to defaults when unreadable.
 export function parseManagedListOptions(options: string | null | undefined, defaults: readonly string[]) {
   const cleanNames = (items: unknown) => Array.isArray(items)
     ? Array.from(new Set(items
@@ -48,8 +56,10 @@ export function parseManagedListOptions(options: string | null | undefined, defa
   return [...defaults];
 }
 
+// Location names derived from the roster map, used by location-based worker checks.
 export const LOCATIONS = Object.keys(WORKERS_BY_LOCATION) as (keyof typeof WORKERS_BY_LOCATION)[];
 
+// Returns whether a worker is allowed for the given location; Hajira is treated as a shared worker.
 export function isAllowedWorker(location: string, name: string) {
   return name === "Hajira" || (WORKERS_BY_LOCATION[location as keyof typeof WORKERS_BY_LOCATION] || []).includes(name as never);
 }

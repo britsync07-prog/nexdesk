@@ -1,3 +1,7 @@
+# Generates the standalone NexDesk architecture and PDF subsystem documentation PDF.
+# Uses ReportLab to compose a branded cover, architecture/schema/feature sections,
+# and an attendance demo table, with dynamic page numbering via NumberedCanvas.
+
 import os
 import sys
 from datetime import datetime
@@ -16,18 +20,22 @@ from reportlab.platypus import (
 )
 from reportlab.pdfgen import canvas
 
+# Two-pass canvas that defers page emission so every page can be stamped with the total page count.
 class NumberedCanvas(canvas.Canvas):
     """
     Two-pass canvas to dynamically compute and draw total page numbers and running headers/footers.
     """
+    # Initialize the canvas and an empty list of saved page states.
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._saved_page_states = []
 
+    # Snapshot the current page state and start a fresh page instead of emitting it yet.
     def showPage(self):
         self._saved_page_states.append(dict(self.__dict__))
         self._startPage()
 
+    # Replay each saved page, draw final decorations with the known total, then write the PDF.
     def save(self):
         num_pages = len(self._saved_page_states)
         for state in self._saved_page_states:
@@ -36,6 +44,7 @@ class NumberedCanvas(canvas.Canvas):
             super().showPage()
         super().save()
 
+    # Draw the running header and footer, skipping the header on the cover page.
     def draw_page_decorations(self, page_count):
         self.saveState()
         self.setFont("Helvetica", 8)
@@ -61,7 +70,10 @@ class NumberedCanvas(canvas.Canvas):
         self.restoreState()
 
 
+# Builds the full documentation PDF and writes it to output_path.
+# Inputs: output_path destination file path. Returns None; prints a confirmation line on success.
 def create_project_pdf(output_path: str):
+    # Configure an A4 document with consistent 54pt margins for every page.
     doc = SimpleDocTemplate(
         output_path,
         pagesize=A4,
@@ -74,6 +86,7 @@ def create_project_pdf(output_path: str):
     styles = getSampleStyleSheet()
 
     # Custom styles
+    # Shared palette values consumed by the paragraph and table styles below.
     primary_color = colors.HexColor("#0f172a")    # Slate 900
     brand_blue = colors.HexColor("#1e40af")       # Blue 800
     text_dark = colors.HexColor("#1e293b")        # Slate 800
@@ -202,14 +215,17 @@ def create_project_pdf(output_path: str):
         textColor=text_dark,
     )
 
+    # Story list collects every flowable in document order before build().
     story = []
 
     # ==================== COVER PAGE ====================
+    # Cover heading, project metadata, executive summary card, and table of contents.
     story.append(Spacer(1, 40))
     story.append(Paragraph("NexDesk System Architecture & PDF Engine", title_style))
     story.append(Paragraph("A Comprehensive Technical Reference & Implementation Report", subtitle_style))
     story.append(HRFlowable(width="100%", thickness=2, color=brand_blue, spaceBefore=0, spaceAfter=20))
 
+    # Key/value metadata rows displayed at the top of the cover.
     meta_table_data = [
         [Paragraph("<b>Project:</b>", body_style), Paragraph("NexDesk (Factory Shift Management System)", body_style)],
         [Paragraph("<b>Core Technology:</b>", body_style), Paragraph("Next.js 16 + Cloudflare Pages & Workers + Cloudflare D1 + Google APIs", body_style)],
@@ -263,6 +279,7 @@ def create_project_pdf(output_path: str):
     story.append(PageBreak())
 
     # ==================== SECTION 1: PROJECT OVERVIEW ====================
+    # Explain the operational problem and the product capabilities that address it.
     story.append(Paragraph("1. Project Overview & Business Requirements", h1_style))
     story.append(HRFlowable(width="100%", thickness=1, color=brand_blue, spaceBefore=2, spaceAfter=10))
 
@@ -287,6 +304,7 @@ def create_project_pdf(output_path: str):
     story.append(Spacer(1, 10))
 
     # ==================== SECTION 2: ARCHITECTURE & TOPOLOGY ====================
+    # Describe the edge-first layer breakdown and request flow through D1, Pages Functions, and the Worker.
     story.append(Paragraph("2. Complete Architectural Topology", h1_style))
     story.append(HRFlowable(width="100%", thickness=1, color=brand_blue, spaceBefore=2, spaceAfter=10))
 
@@ -296,6 +314,7 @@ def create_project_pdf(output_path: str):
         body_style
     ))
 
+    # Table rows map each architectural layer to its component and responsibility.
     arch_table_data = [
         [Paragraph("Layer", table_header_style), Paragraph("Component", table_header_style), Paragraph("Role & Responsibility", table_header_style)],
         [
@@ -341,6 +360,7 @@ def create_project_pdf(output_path: str):
     story.append(arch_table)
 
     story.append(Spacer(1, 10))
+    # End-to-end sequence for a shift record POST, including background Sheets sync.
     story.append(Paragraph(
         "<b>Sequence of Operations:</b> When a supervisor registers a shift, the browser sends a POST request with the session cookie to <code>/api/records</code>. "
         "Pages Function transparently passes it to the Worker. The Worker validates the 90-day signed cookie, inserts the record and crew roster into D1 in an atomic transaction, "
@@ -351,6 +371,7 @@ def create_project_pdf(output_path: str):
     story.append(PageBreak())
 
     # ==================== SECTION 3: DATABASE DESIGN ====================
+    # Summarize the Prisma entities and their key indexes in D1 SQLite.
     story.append(Paragraph("3. Database Design & Data Modeling", h1_style))
     story.append(HRFlowable(width="100%", thickness=1, color=brand_blue, spaceBefore=2, spaceAfter=10))
 
@@ -360,6 +381,7 @@ def create_project_pdf(output_path: str):
         body_style
     ))
 
+    # Entity rows describe primary fields and constraints for each core table.
     schema_table_data = [
         [Paragraph("Entity Model", table_header_style), Paragraph("Primary Fields", table_header_style), Paragraph("Key Constraints & Indexes", table_header_style)],
         [
@@ -406,9 +428,11 @@ def create_project_pdf(output_path: str):
     story.append(Spacer(1, 10))
 
     # ==================== SECTION 4: APPLICATION FEATURES ====================
+    # Bullet list of the main user-facing features and operational workflows.
     story.append(Paragraph("4. Core Application Features & Workflows", h1_style))
     story.append(HRFlowable(width="100%", thickness=1, color=brand_blue, spaceBefore=2, spaceAfter=10))
 
+    # Title/description pairs rendered as feature bullets.
     features = [
         ("Google OAuth 2.0 & Session Security", "Uses signed HTTP-only cookies with HMAC SHA-256 signatures, 90-day persistence, and AES-GCM 256-bit token encryption at rest. Never exposes refresh tokens to the client browser."),
         ("Fast Shift Recording (add-record)", "Supports up to 20 workers per shift with dynamic name autocompletion, instant headcount calculation, shift assignment (Day/Night), factory & location selectors, and individual notes."),
@@ -423,6 +447,7 @@ def create_project_pdf(output_path: str):
     story.append(PageBreak())
 
     # ==================== SECTION 5: DEEP DIVE INTO PDF MAKING ====================
+    # Document the client-side jsPDF architecture and walkthrough of generateShiftLogPDF.
     story.append(Paragraph("5. Deep-Dive: PDF Generation & Export Architecture", h1_style))
     story.append(HRFlowable(width="100%", thickness=1, color=brand_blue, spaceBefore=2, spaceAfter=10))
 
@@ -443,6 +468,7 @@ def create_project_pdf(output_path: str):
     ))
 
     story.append(Paragraph("5.2 Page Geometry & Layout Specifications", h2_style))
+    # Rows describing the A4 landscape layout dimensions and rationale.
     geom_data = [
         [Paragraph("Property", table_header_style), Paragraph("Specification", table_header_style), Paragraph("Technical Rationale", table_header_style)],
         [Paragraph("Page Format", table_cell_bold), Paragraph("A4 (297mm x 210mm)", table_cell_style), Paragraph("Standard international document size used in manufacturing facilities.", table_cell_style)],
@@ -470,6 +496,7 @@ def create_project_pdf(output_path: str):
         body_style
     ))
 
+    # Numbered walkthrough of the PDF construction stages.
     stages = [
         ("1. Header & Metadata Injection", "Draws the primary title 'NexDesk shift records' at coordinates (14, 12) using bold 12pt Helvetica. Immediately below at (14, 18), it prints generation timestamp and total record count."),
         ("2. Active Filter Criteria Banner", "Parses active UI filter state (date range, shift, supervisor, location, employee). Compiles them into a pipe-separated criteria line (e.g. 'Range: 2026-10-01 to 2026-10-31 | Shift: Night | Factory: Plant-A'). If no filters are active, it outputs 'All Historical Records (No filters applied)'."),
@@ -482,6 +509,7 @@ def create_project_pdf(output_path: str):
 
     story.append(Spacer(1, 8))
     story.append(Paragraph("5.4 Asynchronous UI Integration (src/components/pdf-export-button.tsx)", h2_style))
+    # Explain how the export button yields to the browser while generating a report.
     story.append(Paragraph(
         "In <code>PDFExportButton</code>, the generation process is handled asynchronously to prevent UI freezing:",
         body_style
@@ -510,6 +538,7 @@ def create_project_pdf(output_path: str):
     ))
 
     # Visual demonstration table
+    # Visual demonstration table with green present rows and red absent rows.
     demo_header = [Paragraph("Worker", table_header_style), Paragraph("Shift Status", table_header_style)]
     demo_green_cell = ParagraphStyle("DemoGreen", parent=body_style, fontName="Helvetica-Bold", fontSize=8, textColor=colors.HexColor("#166534"))
     demo_red_cell = ParagraphStyle("DemoRed", parent=body_style, fontName="Helvetica-Bold", fontSize=8, textColor=colors.HexColor("#b91c1c"))
@@ -547,6 +576,7 @@ def create_project_pdf(output_path: str):
     story.append(PageBreak())
 
     # ==================== SECTION 6: DECISIONS AND HARDENING ====================
+    # Table of production issues, their root causes, and the fixes applied.
     story.append(Paragraph("6. Solved Production Challenges & Hardening", h1_style))
     story.append(HRFlowable(width="100%", thickness=1, color=brand_blue, spaceBefore=2, spaceAfter=10))
 
@@ -555,6 +585,7 @@ def create_project_pdf(output_path: str):
         body_style
     ))
 
+    # Problem/cause/fix rows for the hardening history table.
     fixes_data = [
         [Paragraph("Observed Problem", table_header_style), Paragraph("Root Cause", table_header_style), Paragraph("Engineered Fix", table_header_style)],
         [
@@ -601,6 +632,7 @@ def create_project_pdf(output_path: str):
     story.append(Spacer(1, 15))
 
     # ==================== SECTION 7: DEPLOYMENT & MAINTENANCE ====================
+    # Deployment commands, security principles, and final sign-off.
     story.append(Paragraph("7. Deployment, Security & Maintenance Guide", h1_style))
     story.append(HRFlowable(width="100%", thickness=1, color=brand_blue, spaceBefore=2, spaceAfter=10))
 
@@ -624,6 +656,7 @@ def create_project_pdf(output_path: str):
 
     story.append(Spacer(1, 20))
     # Sign-off card
+    # Single-row status table summarizing verification and production readiness.
     sign_off_data = [
         [
             Paragraph("<b>Document Status:</b> Verified & Final", body_style),
@@ -640,9 +673,11 @@ def create_project_pdf(output_path: str):
     ]))
     story.append(sign_off_table)
 
+    # Compose the final PDF using the numbered canvas and report the output path.
     doc.build(story, canvasmaker=NumberedCanvas)
     print(f"PDF successfully generated at: {output_path}")
 
+# CLI entry point: optional output path argument, otherwise use the default report filename.
 if __name__ == "__main__":
     out_file = sys.argv[1] if len(sys.argv) > 1 else "NexDesk_Project_and_PDF_Architecture_Report.pdf"
     create_project_pdf(out_file)

@@ -1,8 +1,12 @@
+// Reusable text input with debounced historical autocomplete suggestions.
+// Queries the suggestions API and supports mouse and keyboard selection of past entries.
+
 "use client";
 
 import { useState, useEffect, useRef } from "react";
 import { Sparkles, Loader2 } from "lucide-react";
 
+// Props for AutocompleteInput; field selects which historical column to search.
 interface AutocompleteInputProps {
   id?: string;
   name?: string;
@@ -15,6 +19,8 @@ interface AutocompleteInputProps {
   label?: string;
 }
 
+// Controlled autocomplete input. Inputs: value, field, change handler, and display options.
+// Returns the text input plus a dropdown of matching historical values.
 export function AutocompleteInput({
   id,
   field,
@@ -32,6 +38,7 @@ export function AutocompleteInput({
   const wrapperRef = useRef<HTMLDivElement>(null);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Close the suggestions dropdown when the user clicks outside the component.
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
@@ -42,6 +49,8 @@ export function AutocompleteInput({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // Debounce suggestion requests by 200ms so rapid typing only queries the API once per pause.
+  // The previous timer is always cleared before scheduling the next request.
   const fetchSuggestions = (query: string) => {
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
 
@@ -64,6 +73,7 @@ export function AutocompleteInput({
     }, 200);
   };
 
+  // Update the controlled value, clear keyboard highlight, and request new suggestions.
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newVal = e.target.value;
     onChange(newVal);
@@ -71,16 +81,19 @@ export function AutocompleteInput({
     fetchSuggestions(newVal);
   };
 
+  // Show historical matches for the current value when the field receives focus.
   const handleFocus = () => {
     fetchSuggestions(value);
   };
 
+  // Apply the chosen suggestion and dismiss the dropdown.
   const handleSelectSuggestion = (suggestion: string) => {
     onChange(suggestion);
     setIsOpen(false);
     setSelectedIndex(-1);
   };
 
+  // Arrow keys cycle the highlighted suggestion, Enter accepts it, and Escape closes the list.
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!isOpen || suggestions.length === 0) return;
 
@@ -100,6 +113,7 @@ export function AutocompleteInput({
     }
   };
 
+  // Render the labeled input, loading spinner, and dropdown list when matches are open.
   return (
     <div ref={wrapperRef} className="relative w-full">
       {label && (

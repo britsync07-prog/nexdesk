@@ -1,7 +1,12 @@
+// Tenant-scoped historical suggestion lookup for autocomplete fields.
+// Reads prior values from Prisma, deduplicates them, and ranks exact, prefix, substring, then frequency.
+
 import { prisma } from "./prisma";
 
+// Supported autocomplete field names; mirrors the columns exposed in the suggestions API.
 export type SuggestionField = "factoryName" | "supplier" | "location" | "personName";
 
+// A single suggestion value with its occurrence count (used while ranking).
 export interface SuggestionResult {
   value: string;
   count: number;
@@ -11,14 +16,17 @@ export interface SuggestionResult {
  * Retrieves intelligent historical suggestions for a given field belonging strictly to userId.
  * Ranks prefix matches above substring matches, deduplicates results, and limits to top matches.
  */
+// Inputs: userId, field, query text, optional result limit. Returns ranked value strings.
 export async function getHistoricalSuggestions(
   userId: string,
   field: SuggestionField,
   query: string,
   limit = 8
 ): Promise<string[]> {
+  // Normalize the query so matching is case-insensitive and ignores surrounding whitespace.
   const cleanQuery = (query || "").trim().toLowerCase();
 
+  // Collect up to 200 stored values for the chosen field before ranking in memory.
   let rawValues: { value: string }[] = [];
 
   if (field === "personName") {
@@ -35,6 +43,7 @@ export async function getHistoricalSuggestions(
     });
     rawValues = people.map((p) => ({ value: p.name.trim() }));
   } else if (field === "factoryName") {
+    // Factory names live directly on shift records and are already user-scoped.
     const records = await prisma.shiftRecord.findMany({
       where: { userId, factoryName: { not: "" } },
       select: { factoryName: true },
@@ -47,6 +56,7 @@ export async function getHistoricalSuggestions(
       select: { supplier: true },
       take: 200,
     });
+    // Suppliers are optional, so blank values are dropped during mapping.
     rawValues = records.flatMap((r) => r.supplier?.trim() ? [{ value: r.supplier.trim() }] : []);
   } else if (field === "location") {
     const records = await prisma.shiftRecord.findMany({

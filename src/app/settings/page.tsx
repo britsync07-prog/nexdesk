@@ -1,3 +1,7 @@
+// Settings and account management page.
+// Lets the signed-in user review their profile, connect Google Sheets, manage worker/supplier
+// rosters and attendance colors, manage custom columns, and view PWA installation help.
+
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
@@ -23,6 +27,7 @@ import {
   Loader2,
 } from "lucide-react";
 
+// Minimal authenticated profile shown in the account card.
 interface UserProfile {
   id: string;
   email: string;
@@ -30,6 +35,7 @@ interface UserProfile {
   image: string | null;
 }
 
+// Payload returned by GET /api/sync describing the spreadsheet connection and sync health.
 interface IntegrationData {
   connected: boolean;
   spreadsheetId: string | null;
@@ -42,6 +48,7 @@ interface IntegrationData {
   failedRecordsCount: number;
 }
 
+// User-defined column shape returned by GET /api/custom-columns.
 interface CustomColumnItem {
   id: string;
   key: string;
@@ -51,6 +58,7 @@ interface CustomColumnItem {
   required: boolean;
 }
 
+// Generic confirmation modal state used before mutating rosters or deleting columns.
 interface PendingConfirmation {
   title: string;
   description: string;
@@ -58,13 +66,16 @@ interface PendingConfirmation {
   onConfirm: () => Promise<void>;
 }
 
+// Client settings screen. Takes no props; all state is local and synchronized with the API routes.
 export default function SettingsPage() {
   const router = useRouter();
 
+  // Account, integration, and custom-column state shared across the settings cards.
   const [user, setUser] = useState<UserProfile | null>(null);
   const [integration, setIntegration] = useState<IntegrationData | null>(null);
   const [customColumns, setCustomColumns] = useState<CustomColumnItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // Shared save/loading flags plus the active confirmation dialog state.
   const [isSyncing, setIsSyncing] = useState(false);
   const [isCreatingSheet, setIsCreatingSheet] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -87,6 +98,8 @@ export default function SettingsPage() {
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
 
+  // Fetches session, sync status, and custom columns in parallel, redirects when unauthenticated,
+  // and seeds the roster, supplier, and attendance-color editors from reserved config columns.
   const loadSettingsData = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -96,6 +109,7 @@ export default function SettingsPage() {
         fetch("/api/custom-columns"),
       ]);
 
+      // Require a valid session; redirect to login if the request fails or returns no user.
       if (userRes.ok) {
         const uData = await userRes.json();
         if (!uData.user) {
@@ -111,6 +125,7 @@ export default function SettingsPage() {
         const sData = await syncRes.json();
         setIntegration(sData);
       }
+      // Hydrate managed lists from reserved columns and keep only user-created columns in the visible list.
       if (colsRes.ok) {
         const cData = await colsRes.json();
         const columns = cData.columns || [];
@@ -145,10 +160,12 @@ export default function SettingsPage() {
     }
   }, [router]);
 
+  // Initial data load; runs once because loadSettingsData depends only on the stable router.
   useEffect(() => {
     loadSettingsData();
   }, [loadSettingsData]);
 
+  // Triggers a bulk retry of pending/failed records and refreshes the integration summary afterward.
   const handleSyncAll = async () => {
     setIsSyncing(true);
     setMessage(null);
@@ -175,6 +192,7 @@ export default function SettingsPage() {
     }
   };
 
+  // Asks the sync API to create a "ShiftLog Records" spreadsheet in the user's Drive, then reloads.
   const handleCreateSheet = async () => {
     setIsCreatingSheet(true);
     setMessage(null);
@@ -201,6 +219,7 @@ export default function SettingsPage() {
     }
   };
 
+  // Submits the add-column form, resets inputs on success, and reloads to show the persisted column.
   const handleAddColumn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newColName.trim()) return;
@@ -235,6 +254,7 @@ export default function SettingsPage() {
     }
   };
 
+  // Persists the worker roster through the reserved "Employee List" CONFIG column.
   const saveEmployees = async (nextEmployees: string[], successMessage: string) => {
     setIsSavingEmployees(true);
     setMessage(null);
@@ -258,6 +278,7 @@ export default function SettingsPage() {
     }
   };
 
+  // Validates a new worker name, rejects case-insensitive duplicates, and queues a confirmation.
   const addEmployee = () => {
     const name = employeeName.trim();
     if (!name) return;
@@ -276,6 +297,7 @@ export default function SettingsPage() {
     });
   };
 
+  // Queues confirmation before removing a worker from the saved roster.
   const removeEmployee = (employee: string) => {
     setPendingConfirmation({
       title: "Remove worker?",
@@ -285,6 +307,7 @@ export default function SettingsPage() {
     });
   };
 
+  // Persists the supplier list through the reserved "Supplier List" CONFIG column; errors surface as a message.
   const saveSuppliers = async (nextSuppliers: string[], successMessage: string) => {
     setIsSavingSuppliers(true);
     setMessage(null);
@@ -305,6 +328,7 @@ export default function SettingsPage() {
     }
   };
 
+  // Validates a new supplier name, rejects case-insensitive duplicates, and queues a confirmation.
   const addSupplier = () => {
     const name = supplierName.trim();
     if (!name) return;
@@ -323,6 +347,7 @@ export default function SettingsPage() {
     });
   };
 
+  // Queues confirmation before removing a supplier from the saved list.
   const removeSupplier = (supplier: string) => {
     setPendingConfirmation({
       title: "Remove supplier?",
@@ -332,6 +357,7 @@ export default function SettingsPage() {
     });
   };
 
+  // Saves the current attendance text/box color palette into the reserved "Attendance Colors" column.
   const saveAttendanceColors = async () => {
     setIsSavingAttendanceColors(true);
     setMessage(null);
@@ -351,6 +377,7 @@ export default function SettingsPage() {
     }
   };
 
+  // Deletes a custom column via the API and removes it from local state on success.
   const deleteColumn = async (col: CustomColumnItem) => {
     try {
       const res = await fetch(`/api/custom-columns/${col.id}`, { method: "DELETE" });
@@ -366,6 +393,7 @@ export default function SettingsPage() {
     }
   };
 
+  // Wraps column deletion in the shared confirmation dialog.
   const handleDeleteColumn = (col: CustomColumnItem) => {
     setPendingConfirmation({
       title: "Delete custom column?",
@@ -375,6 +403,7 @@ export default function SettingsPage() {
     });
   };
 
+  // Executes the confirmed action while the dialog shows a busy state, then closes it.
   const confirmPendingAction = async () => {
     if (!pendingConfirmation) return;
     setIsConfirming(true);
@@ -386,16 +415,19 @@ export default function SettingsPage() {
     }
   };
 
+  // Clears the server session, routes to login, and refreshes server components.
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
     router.refresh();
   };
 
+  // Build the Google Sheets URL only when an integration spreadsheet id exists.
   const spreadsheetLink = integration?.spreadsheetId
     ? `https://docs.google.com/spreadsheets/d/${integration.spreadsheetId}`
     : null;
 
+  // Render the settings shell and all configuration cards; the dialogs are mounted once at the top level.
   return (
     <div className="nex-app min-h-screen bg-[#e4eae6] p-2 md:pl-[236px]">
       <Header onOpenInstallGuide={() => setShowInstallGuide(true)} />

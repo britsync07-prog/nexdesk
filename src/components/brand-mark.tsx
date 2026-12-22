@@ -1,5 +1,9 @@
+// NexDesk brand mark rendered as a compact "N" monogram SVG.
+// Used across headers, navigation, and authentication screens with caller-supplied sizing.
+
 import type { SVGProps } from "react";
 
+// Decorative brand component; accepts standard SVG props and returns the monogram.
 export function BrandMark({ className, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 48 48" aria-hidden="true" className={className} {...props}>

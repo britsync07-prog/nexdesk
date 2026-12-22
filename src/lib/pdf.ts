@@ -1,8 +1,13 @@
+// Client-side PDF report engine built on jsPDF and jspdf-autotable.
+// Renders filtered shift records into a landscape A4 table plus an attendance side table
+// coloured from user preferences, with page numbering on every page.
+
 import { jsPDF } from "jspdf";
 import autoTable, { CellHookData } from "jspdf-autotable";
 import { WORKERS_BY_LOCATION } from "./workforce";
 import { AttendanceColors, DEFAULT_ATTENDANCE_COLORS, hexToRgb } from "./attendance-colors";
 
+// Row shape accepted by the PDF generator; matches the filtered history records.
 export interface PDFExportRecord {
   id: string;
   dateStr: string;
@@ -18,6 +23,7 @@ export interface PDFExportRecord {
   customValues?: Record<string, string>;
 }
 
+// Active filter values shown in the report header; totalRecords reflects the exported row count.
 export interface PDFExportFilterSummary {
   date?: string;
   startDate?: string;
@@ -31,6 +37,7 @@ export interface PDFExportFilterSummary {
   totalRecords: number;
 }
 
+// Custom column key/name pair appended to the main table.
 export interface PDFCustomColumnDef {
   key: string;
   name: string;
@@ -43,6 +50,9 @@ export const DEFAULT_WORKER_ROSTER: string[] = [
   "Hajira",
 ];
 
+// Generates the full shift log PDF document.
+// Inputs: filtered records, filter summary, custom columns, optional managed roster, and attendance colours.
+// Returns a jsPDF instance ready for save() or output(); layout is landscape A4 in millimetres.
 export function generateShiftLogPDF(
   records: PDFExportRecord[],
   filterSummary: PDFExportFilterSummary,

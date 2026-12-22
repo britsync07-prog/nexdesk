@@ -1,7 +1,12 @@
+/* Global stylesheet for NexDesk.
+   Defines the Tailwind layers, CSS design tokens, safe-area utilities, animations,
+   and the light/dark surface overrides used by the internal application shell. */
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Base design tokens and typography shared by the dark-root defaults and themed pages. */
 @layer base {
   :root {
     --background: #09090b;
@@ -51,6 +56,7 @@ button, input, select, textarea {
   scrollbar-width: none;
 }
 
+/* Entrance animation used by the landing page hero content; disabled for reduced-motion users. */
 .nex-reveal { animation: nex-reveal .7s cubic-bezier(.2,.7,.2,1) both; }
 .nex-reveal-delay { animation-delay: .12s; }
 @keyframes nex-reveal { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
@@ -91,6 +97,7 @@ button, input, select, textarea {
   color: #fff !important;
 }
 
+/* Dark theme overrides: swap the light internal surfaces and text colors when .theme-dark is on <html>. */
 .theme-dark { color-scheme: dark; }
 .theme-dark body { background: #171917; color: #f1f4f1; }
 .theme-dark .nex-app { background-color: #171917 !important; color: #f1f4f1; }

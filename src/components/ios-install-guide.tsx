@@ -1,15 +1,22 @@
+// Step-by-step modal guide explaining how to add the ShiftLog PWA to a phone home screen.
+// Controlled entirely by the parent through isOpen and onClose props.
+
 "use client";
 
 import { Share, PlusSquare, X, Check } from "lucide-react";
 
+// Props for IOSInstallGuide; controls visibility and dismissal.
 interface IOSInstallGuideProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
+// Install-guide component. Returns null while closed, otherwise the instructional modal.
 export function IOSInstallGuide({ isOpen, onClose }: IOSInstallGuideProps) {
+  // Unmount the modal content when the parent has it closed.
   if (!isOpen) return null;
 
+  // Overlay with header, numbered installation steps, and a dismissal button.
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="w-full max-w-sm rounded-3xl bg-[#18181b] border border-zinc-700/80 p-5 space-y-4 shadow-2xl text-left">

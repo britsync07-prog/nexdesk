@@ -1,3 +1,6 @@
+// Mobile top header shown on authenticated app pages. Displays the brand, theme toggle,
+// optional install-guide button, and a Google Sheets sync control that polls sync status.
+
 "use client";
 
 import Link from "next/link";
@@ -6,21 +9,25 @@ import { useState, useEffect } from "react";
 import { BrandMark } from "@/components/brand-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 
+// Props for Header; the optional callback opens the PWA install guide.
 interface HeaderProps {
   onOpenInstallGuide?: () => void;
 }
 
+// Mobile header component. Returns a sticky bar hidden on desktop breakpoints (md:hidden).
 export function Header({ onOpenInstallGuide }: HeaderProps) {
   const [syncStatus, setSyncStatus] = useState<string>("idle");
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
 
+  // Load sync status immediately and refresh it every 30 seconds; clear the timer on unmount.
   useEffect(() => {
     fetchSyncStatus();
     const interval = setInterval(fetchSyncStatus, 30000); // Check every 30s
     return () => clearInterval(interval);
   }, []);
 
+  // Reads the latest sync state from the API; failures leave the previous status untouched.
   async function fetchSyncStatus() {
     try {
       const res = await fetch("/api/sync");
@@ -34,6 +41,7 @@ export function Header({ onOpenInstallGuide }: HeaderProps) {
     }
   }
 
+  // Prevent overlapping manual syncs, request a full sync, and refresh the status indicator on success.
   async function triggerManualSync() {
     if (isSyncing) return;
     setIsSyncing(true);
@@ -53,6 +61,7 @@ export function Header({ onOpenInstallGuide }: HeaderProps) {
     }
   }
 
+  // Sticky mobile bar with branding, theme switch, install shortcut, and color-coded sync button.
   return (
     <div className="sticky top-0 z-30 -mx-5 mb-6 flex items-center justify-between border-b border-[#e8eaec] bg-white px-5 py-3 sm:-mx-8 sm:px-8 md:hidden">
       <Link href="/dashboard" className="flex items-center gap-2.5">

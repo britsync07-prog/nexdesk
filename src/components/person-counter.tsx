@@ -1,7 +1,11 @@
+// Stepper control for choosing how many workers a shift record covers.
+// Clamps changes to the provided min/max bounds and offers quick-pick headcounts.
+
 "use client";
 
 import { Minus, Plus, Users } from "lucide-react";
 
+// Props for PersonCounter; defaults allow 1 to 20 people.
 interface PersonCounterProps {
   value: number;
   onChange: (newVal: number) => void;
@@ -9,17 +13,22 @@ interface PersonCounterProps {
   min?: number;
 }
 
+// Controlled counter component. Inputs: value, min/max, and change callback. Returns the stepper UI.
 export function PersonCounter({ value, onChange, min = 1, max = 20 }: PersonCounterProps) {
+  // Common headcounts offered as one-tap shortcuts.
   const quickPicks = [1, 2, 3, 5, 8, 10, 12, 15, 20];
 
+  // Decrease by one without crossing the lower bound.
   const handleDecrement = () => {
     if (value > min) onChange(value - 1);
   };
 
+  // Increase by one without crossing the upper bound.
   const handleIncrement = () => {
     if (value < max) onChange(value + 1);
   };
 
+  // Render the label, minus/value/plus controls, and quick-pick chips.
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">

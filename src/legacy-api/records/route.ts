@@ -1,3 +1,7 @@
+// API routes for querying and creating shift records.
+// GET supports date/text/person filters with pagination; POST validates input, stores
+// the record and its worker rows, and attempts a non-blocking Google Sheets sync.
+
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -5,12 +9,16 @@ import { syncRecordToSheet } from "@/lib/google";
 import { Prisma } from "@prisma/client";
 import { parseRecordInput } from "@/lib/record-validation";
 
+// Lists the signed-in user's shift records filtered by query parameters.
+// Inputs: date, startDate, endDate, factoryName, supplier, location, personName, limit, offset.
+// Returns { total, records, limit, offset }; records include persons ordered by slot.
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Read filter and pagination parameters, clamping limit to 1..500 and offset to >= 0.
   const { searchParams } = new URL(req.url);
   const date = searchParams.get("date");
   const startDate = searchParams.get("startDate");
@@ -24,11 +32,13 @@ export async function GET(req: NextRequest) {
   const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 500) : 100;
   const offset = Number.isInteger(requestedOffset) ? Math.max(requestedOffset, 0) : 0;
 
+  // Always scope the query to the authenticated user for tenant isolation.
   const where: Prisma.ShiftRecordWhereInput = {
     userId: session.user.id,
   };
 
   // Exact date or date range
+  // A single date takes precedence over start/end range bounds.
   if (date) {
     where.dateStr = date;
   } else if (startDate || endDate) {
@@ -57,6 +67,7 @@ export async function GET(req: NextRequest) {
     };
   }
 
+  // Run the count and page query together so pagination metadata matches the same filter.
   const [total, records] = await Promise.all([
     prisma.shiftRecord.count({ where }),
     prisma.shiftRecord.findMany({
@@ -80,6 +91,8 @@ export async function GET(req: NextRequest) {
   });
 }
 
+// Validates and creates a shift record for the signed-in user.
+// Body: record fields accepted by parseRecordInput. Returns 201 with the record and sync status.
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session) {
@@ -87,10 +100,12 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // Reject malformed dates, headcounts, names, and custom values before writing.
     const input = parseRecordInput(await req.json());
     const validDate = new Date(`${input.dateStr}T00:00:00.000Z`);
 
     // Save record + personnel in transaction
+    // Prisma creates the nested person rows atomically with the parent record.
     const record = await prisma.shiftRecord.create({
       data: {
         userId: session.user.id,
@@ -116,6 +131,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Attempt Google Sheets synchronization if connected
+    // Only sync when an OAuth integration has both a spreadsheet and refresh token.
     let syncErrorMsg: string | null = null;
     try {
       const integration = await prisma.googleIntegration.findUnique({
@@ -125,6 +141,7 @@ export async function POST(req: NextRequest) {
         await syncRecordToSheet(session.user.id, record.id);
       }
     } catch (syncErr: unknown) {
+      // Record creation succeeded; surface the sync failure in the response instead of failing the request.
       syncErrorMsg = syncErr instanceof Error ? syncErr.message : "Sync deferred";
     }
 
@@ -138,6 +155,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (err: unknown) {
+    // Treat validation-style messages as 400 responses and everything else as a generic 500.
     const errorMsg = err instanceof Error ? err.message : "Failed to create record";
     const status = errorMsg.includes("must") || errorMsg.includes("required") || errorMsg.includes("invalid") || errorMsg.includes("between") || errorMsg.includes("too ") ? 400 : 500;
     return NextResponse.json({ error: status === 400 ? errorMsg : "Failed to create record" }, { status });

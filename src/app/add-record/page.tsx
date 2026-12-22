@@ -1,3 +1,6 @@
+// Add/edit shift record route. Verifies authentication, loads an existing record when the
+// edit query parameter is present, and renders the shared RecordForm inside the app shell.
+
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
@@ -7,10 +10,13 @@ import { ArrowLeft, AlertCircle } from "lucide-react";
 import { Header } from "@/components/header";
 import { RecordForm } from "@/components/record-form";
 
+// Minimal loading state shown while the Suspense boundary or record fetch is pending.
 function AddRecordLoading() {
   return <div className="min-h-screen grid place-items-center text-zinc-400 text-sm">Loading record…</div>;
 }
 
+// Inner client component that uses search params (hence the Suspense wrapper below).
+// Reads ?edit=<id>, redirects unauthenticated users, loads the record, and renders the form.
 function AddRecordContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -18,8 +24,10 @@ function AddRecordContent() {
   const [record, setRecord] = useState<Record<string, unknown> | undefined>();
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Remount the form whenever the edited record changes so initial state resets cleanly.
   const recordFormKey = typeof record?.id === "string" ? record.id : "new";
 
+  // Redirect to login when no authenticated user is returned or the session check fails.
   useEffect(() => {
     fetch("/api/auth/session")
       .then((response) => response.json())
@@ -29,6 +37,7 @@ function AddRecordContent() {
       .catch(() => router.replace("/login"));
   }, [router]);
 
+  // Load the record in edit mode, guarding against out-of-order responses after a param change or unmount.
   useEffect(() => {
     let isCurrent = true;
     setReady(false);
@@ -65,8 +74,10 @@ function AddRecordContent() {
     };
   }, [recordId]);
 
+  // Avoid flashing the form until either the new-entry state or the record fetch settles.
   if (!ready) return <AddRecordLoading />;
 
+  // App shell with header, context-aware title, and either a load error or the form itself.
   return (
     <div className="nex-app min-h-screen bg-[#e4eae6] p-2 md:pl-[236px]">
       <Header />
@@ -94,6 +105,8 @@ function AddRecordContent() {
   );
 }
 
+// Page entry point that wraps the search-params consumer in Suspense as required by Next.js.
+// Takes no props and returns the suspense boundary with its loading fallback.
 export default function AddRecordPage() {
   return (
     <Suspense fallback={<AddRecordLoading />}>

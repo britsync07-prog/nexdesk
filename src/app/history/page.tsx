@@ -1,3 +1,6 @@
+// Shift history page. Provides paginated, filterable record browsing, duty-day totals,
+// and PDF export using the user's custom columns, rosters, and attendance colors.
+
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
@@ -12,8 +15,10 @@ import { AttendanceColors, DEFAULT_ATTENDANCE_COLORS, normalizeAttendanceColors 
 import { ChevronLeft, ChevronRight, Loader2, FileSpreadsheet, PlusCircle } from "lucide-react";
 import Link from "next/link";
 
+// Number of records requested per history page.
 const PAGE_SIZE = 50;
 
+// Client history page. Takes no props; state holds filters, paging, loaded records, and export config.
 export default function HistoryPage() {
   const router = useRouter();
   const [records, setRecords] = useState<RecordItem[]>([]);
@@ -37,9 +42,11 @@ export default function HistoryPage() {
     workerFilterMode: "roster",
   });
 
+  // Fetch the current page of records matching active filters; failed requests leave the previous results visible.
   const fetchRecords = useCallback(async () => {
     setIsLoading(true);
     try {
+      // Only non-empty filters are sent to keep the query string minimal.
       const params = new URLSearchParams();
       if (filters.date) params.set("date", filters.date);
       if (filters.startDate) params.set("startDate", filters.startDate);
@@ -64,10 +71,12 @@ export default function HistoryPage() {
     }
   }, [filters, page]);
 
+  // Re-fetch whenever the filter object or page changes.
   useEffect(() => {
     fetchRecords();
   }, [fetchRecords]);
 
+  // Redirect unauthenticated visitors to the login page.
   useEffect(() => {
     fetch("/api/auth/session")
       .then((response) => response.json())
@@ -83,12 +92,14 @@ export default function HistoryPage() {
       .then((res) => res.json())
       .then((data) => {
         if (data.columns) {
+          // Built-in managed lists and attendance colors are stored as columns but excluded from the PDF table headers.
           setCustomColumns(
             data.columns.filter((c: { key: string }) => !["employee_list", "supplier_list", "attendance_colors", "factory_list", "location_section_list"].includes(c.key)).map((c: { key: string; name: string }) => ({
               key: c.key,
               name: c.name,
             }))
           );
+          // Special reserved columns provide the roster, supplier list, and attendance palette for rendering.
           const empCol = data.columns.find((c: { key: string }) => c.key === "employee_list");
           const supplierCol = data.columns.find((c: { key: string }) => c.key === "supplier_list");
           const attendanceColorsColumn = data.columns.find((c: { key: string }) => c.key === "attendance_colors");
@@ -110,6 +121,7 @@ export default function HistoryPage() {
       .catch(() => {});
   }, []);
 
+  // Reset every filter to its default and return to the first page.
   const handleClearFilters = () => {
     setPage(1);
     setFilters({
@@ -124,6 +136,7 @@ export default function HistoryPage() {
     });
   };
 
+  // Optimistically remove a deleted record from local state, adjust the total, and step back if the page empties.
   const handleDeleteRecord = (id: string) => {
     setRecords((prev) => {
       const next = prev.filter((r) => r.id !== id);
@@ -133,12 +146,14 @@ export default function HistoryPage() {
     setTotalCount((prev) => Math.max(0, prev - 1));
   };
 
+  // At least one page is shown even while the first request is still loading.
   const pageCount = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
 
   // Convert RecordItem to PDFExportRecord
   const pdfRecords = records.flatMap((r) => {
     let customValues: Record<string, string> = {};
     try { customValues = r.customValues ? JSON.parse(r.customValues) : {}; } catch { /* ignore malformed historic data */ }
+    // When filtering by person, split each record into one PDF row per matching worker.
     if (!filters.personName) return [{
       id: r.id, dateStr: r.dateStr,
       factoryName: r.factoryName, supplier: r.supplier, location: r.location, personsCount: r.personsCount,
@@ -155,6 +170,7 @@ export default function HistoryPage() {
       }));
   });
 
+  // Render the toolbar, filter panel, duty-day grid, record feed, and pagination controls.
   return (
     <div className="nex-app min-h-screen bg-[#e4eae6] p-2 md:pl-[236px]">
       <Header />

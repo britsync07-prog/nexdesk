@@ -1,3 +1,6 @@
+// Responsive app navigation that renders a desktop sidebar and a mobile bottom tab bar.
+// Active links are highlighted by comparing the current pathname with each route.
+
 "use client";
 
 import Link from "next/link";
@@ -6,6 +9,7 @@ import { History, LayoutDashboard, PlusCircle, Settings } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 
+// Primary navigation destinations and their icons.
 const navItems = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { label: "Log a shift", href: "/add-record", icon: PlusCircle },
@@ -13,10 +17,13 @@ const navItems = [
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 
+// Navigation shell component. Takes no props; reads the pathname to hide itself on public pages.
 export function Navigation() {
   const pathname = usePathname();
+  // Public marketing and legal pages do not show the authenticated app navigation.
   if (["/", "/login", "/privacy", "/terms"].includes(pathname)) return null;
 
+  // Render the desktop sidebar and the mobile bottom navigation together; CSS breakpoints show one at a time.
   return (
     <>
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[228px] flex-col bg-[#e4eae6] px-4 py-5 md:flex">

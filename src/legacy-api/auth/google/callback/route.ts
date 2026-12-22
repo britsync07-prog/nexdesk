@@ -1,3 +1,6 @@
+// Google OAuth callback that completes sign-in and links the user's Google account.
+// Validates state, exchanges the code, upserts the user and encrypted tokens, starts a session, then redirects.
+
 import { NextRequest, NextResponse } from "next/server";
 import { getOAuth2Client } from "@/lib/google";
 import { google } from "googleapis";
@@ -5,22 +8,27 @@ import { prisma } from "@/lib/prisma";
 import { consumeOAuthState, createSession } from "@/lib/auth";
 import { encryptSecret } from "@/lib/secrets";
 
+// Handles Google's redirect with ?code or ?error and ?state.
+// Returns a redirect to /dashboard on success or back to /login with an encoded error message.
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const code = searchParams.get("code");
   const error = searchParams.get("error");
   const state = searchParams.get("state");
   const appBaseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  // Production redirects need an explicit HTTPS base URL so users are never sent to localhost or plain HTTP.
   if (process.env.NODE_ENV === "production" && (!process.env.NEXT_PUBLIC_APP_URL || !appBaseUrl.startsWith("https://"))) {
     return NextResponse.json({ error: "NEXT_PUBLIC_APP_URL must be an HTTPS production URL." }, { status: 500 });
   }
 
   if (error || !code) {
+    // Surface user cancellation or a missing authorization code on the login page.
     return NextResponse.redirect(
       `${appBaseUrl}/login?error=${encodeURIComponent(error || "Authorization declined")}`
     );
   }
 
+  // Compare the callback state with the one-time cookie to prevent OAuth CSRF.
   if (!(await consumeOAuthState(state))) {
     return NextResponse.redirect(
       `${appBaseUrl}/login?error=${encodeURIComponent("Invalid OAuth state. Start sign-in again.")}`
@@ -66,6 +74,7 @@ export async function GET(req: NextRequest) {
     }
 
     // Store or update Google Integration tokens
+    // Tokens are encrypted at rest; Google only returns a refresh token on first consent, so preserve existing values otherwise.
     await prisma.googleIntegration.upsert({
       where: { userId: user.id },
       create: {
@@ -89,6 +98,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.redirect(`${appBaseUrl}/dashboard?google_connected=true`);
   } catch (err: unknown) {
+    // Hide provider and database details in production while still guiding the user back to login.
     const errorMsg = err instanceof Error ? err.message : "OAuth callback error";
     const message = process.env.NODE_ENV === "production" ? "Google sign-in failed. Try again." : errorMsg;
     return NextResponse.redirect(`${appBaseUrl}/login?error=${encodeURIComponent(message)}`);

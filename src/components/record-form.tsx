@@ -1,3 +1,7 @@
+// Shared shift-record creation and editing form.
+// Manages predefined fields, worker assignments, per-day duplicate checks, custom columns,
+// inline daily-log overview with delete confirmation, and create/update submission.
+
 "use client";
 
 import { useState, useEffect } from "react";
@@ -8,6 +12,7 @@ import { ConfirmationDialog } from "./confirmation-dialog";
 import { CheckCircle2, AlertCircle, ClipboardList, Loader2, Pencil, Trash2 } from "lucide-react";
 import { ALL_WORKERS, DEFAULT_SUPPLIERS, parseManagedListOptions } from "@/lib/workforce";
 
+// Shape of a user-defined custom column returned by /api/custom-columns.
 interface CustomColumnDef {
   id: string;
   key: string;
@@ -17,6 +22,7 @@ interface CustomColumnDef {
   required: boolean;
 }
 
+// Props for RecordForm: an optional existing record to edit and an optional success callback.
 interface RecordFormProps {
   initialRecord?: {
     id: string;
@@ -32,6 +38,7 @@ interface RecordFormProps {
   onSuccess?: (recordId: string) => void;
 }
 
+// Compact record shape used by the daily-log overview table.
 interface DailyRecord {
   id: string;
   factoryName: string;
@@ -40,9 +47,12 @@ interface DailyRecord {
   persons?: { personIndex: number; name: string }[];
 }
 
+// localStorage key remembering the date chosen for a new entry during the current day.
 const LAST_ENTRY_DATE_KEY = "nexdesk:last-entry-date";
+// sessionStorage key carrying a success toast across the post-save navigation/reload.
 const SAVE_TOAST_KEY = "nexdesk:save-success-message";
 
+// Formats today's local calendar date as YYYY-MM-DD without UTC conversion.
 function localDateString() {
   const date = new Date();
   const year = date.getFullYear();
@@ -51,6 +61,8 @@ function localDateString() {
   return `${year}-${month}-${day}`;
 }
 
+// Chooses the initial date value: the record's date, a same-day remembered selection, or today.
+// Stale remembered dates are removed so a new entry defaults back to the current date.
 function defaultEntryDate(initialDate?: string) {
   if (initialDate) return initialDate;
   const today = localDateString();
@@ -68,6 +80,7 @@ function defaultEntryDate(initialDate?: string) {
   return today;
 }
 
+// Reads and clears the one-shot success toast stored before a redirect or reload.
 function takePendingSaveToast() {
   if (typeof window === "undefined") return null;
 
@@ -80,6 +93,7 @@ function takePendingSaveToast() {
   }
 }
 
+// Stores a success toast in sessionStorage so it can survive a page navigation.
 function rememberSaveToast(message: string) {
   try {
     window.sessionStorage.setItem(SAVE_TOAST_KEY, message);
@@ -88,11 +102,15 @@ function rememberSaveToast(message: string) {
   }
 }
 
+// Shift record form component. Inputs: optional initialRecord for edit mode and onSuccess callback.
+// Returns the complete form with daily overview, fields, worker list, custom columns, and actions.
 export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   // Predefined fields
+  // Date defaults via the remembered new-entry date helper; other fields seed from the edited record.
   const [dateStr, setDateStr] = useState(() => defaultEntryDate(initialRecord?.dateStr));
   const [factoryName, setFactoryName] = useState(initialRecord?.factoryName || "");
   const [supplier, setSupplier] = useState(initialRecord?.supplier || "");
+  // A saved supplier outside the built-in list opens the free-text "Other" input.
   const [isOtherSupplier, setIsOtherSupplier] = useState(() => Boolean(
     initialRecord?.supplier && !DEFAULT_SUPPLIERS.includes(initialRecord.supplier as (typeof DEFAULT_SUPPLIERS)[number]),
   ));
@@ -111,8 +129,10 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     }
     return arr;
   });
+  // Worker/supplier dropdown options are replaced by the user's managed lists after loading.
   const [workerOptions, setWorkerOptions] = useState<string[]>([...ALL_WORKERS]);
   const [supplierOptions, setSupplierOptions] = useState<string[]>([...DEFAULT_SUPPLIERS]);
+  // Slots set to "Others" mode, allowing a manually typed worker name for that position.
   const [otherWorkerIndexes, setOtherWorkerIndexes] = useState<Set<number>>(() => new Set(
     (initialRecord?.persons || []).flatMap((person, index) =>
       !ALL_WORKERS.includes(person.name as (typeof ALL_WORKERS)[number]) ? [index] : [],
@@ -126,6 +146,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   const [dailyRecordsRevision, setDailyRecordsRevision] = useState(0);
   const [deletingRecordId, setDeletingRecordId] = useState<string | null>(null);
   const [recordPendingDeletion, setRecordPendingDeletion] = useState<DailyRecord | null>(null);
+  // Previously saved custom field values are parsed from JSON once; invalid JSON starts empty.
   const [customValues, setCustomValues] = useState<Record<string, string>>(() => {
     if (initialRecord?.customValues) {
       try {
@@ -140,6 +161,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   // UI state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Success toasts restore from sessionStorage after navigation and auto-dismiss after 4 seconds.
   const [successMessage, setSuccessMessage] = useState<string | null>(() => takePendingSaveToast());
 
   useEffect(() => {
@@ -150,6 +172,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
   }, [successMessage]);
 
   // Load custom columns and the saved worker roster for this user.
+  // Reserved managed-list columns configure the dropdowns instead of rendering as custom fields.
   useEffect(() => {
     async function loadFormOptions() {
       try {
@@ -183,6 +206,8 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     void loadFormOptions();
   }, [initialRecord?.persons, initialRecord?.supplier]);
 
+  // Load the saved records for the selected date and derive which workers are already assigned elsewhere.
+  // Stale responses are ignored after a date change or unmount; failures reset the daily overview.
   useEffect(() => {
     if (!dateStr) {
       setDailyRecords([]);
@@ -218,8 +243,10 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     };
   }, [dateStr, initialRecord?.id, dailyRecordsRevision]);
 
+  // Total workers across all saved records on the selected date.
   const dailyWorkerCount = dailyRecords.reduce((total, record) => total + record.personsCount, 0);
 
+  // Update a single worker-name slot without mutating the rest of the fixed 20-slot array.
   const handlePersonNameChange = (index: number, name: string) => {
     setPersonNames((prev) => {
       const next = [...prev];
@@ -228,6 +255,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     });
   };
 
+  // Switching to "Other" clears the selected supplier; picking a roster value leaves free-text mode.
   const handleSupplierSelectionChange = (value: string) => {
     if (value === "__other__") {
       setSupplier("");
@@ -237,6 +265,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     setSupplier(value);
     setIsOtherSupplier(false);
   };
+  // Update the date and remember it for new entries on the same calendar day; edits never overwrite it.
   const handleDateChange = (nextDate: string) => {
     setDateStr(nextDate);
     if (initialRecord || !nextDate) return;
@@ -249,6 +278,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
       // Ignore unavailable browser storage.
     }
   };
+  // Toggle the slot between roster and "Other" mode, clearing the name when switching to Other.
   const handleWorkerSelectionChange = (index: number, value: string) => {
     setOtherWorkerIndexes((previous) => {
       const next = new Set(previous);
@@ -258,14 +288,17 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     });
     handlePersonNameChange(index, value === "__other__" ? "" : value);
   };
+  // Names already chosen in the other visible slots, used to disable duplicate roster options.
   const selectedElsewhere = (index: number) => new Set(
     personNames.filter((name, currentIndex) => currentIndex !== index && name),
   );
 
+  // Update one custom column value in the form state.
   const handleCustomValueChange = (key: string, val: string) => {
     setCustomValues((prev) => ({ ...prev, [key]: val }));
   };
 
+  // Delete a record from the daily overview, show a toast, and bump the revision to reload the list.
   const handleDeleteDailyRecord = async (record: DailyRecord) => {
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -285,6 +318,8 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     }
   };
 
+  // Validate required fields, submit to POST (new) or PUT (edit), then either call onSuccess or reload.
+  // The success toast is stored before navigation so it survives the page transition.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -310,6 +345,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
 
     setIsSubmitting(true);
 
+    // Normalize optional fields to null and send only visible worker slots.
     const payload = {
       dateStr,
       factoryName: factoryName.trim(),
@@ -354,6 +390,7 @@ export function RecordForm({ initialRecord, onSuccess }: RecordFormProps) {
     }
   };
 
+  // Render the delete confirmation, alerts/toast, daily overview table, record fields, and submit button.
   return (
     <form onSubmit={handleSubmit} className="space-y-6 pb-12">
       <ConfirmationDialog

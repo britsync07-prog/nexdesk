@@ -1,3 +1,7 @@
+# Standalone architecture-visualization pipeline for the NexDesk repository.
+# Scans the project, extracts code and documentation relationships, builds a graph,
+# clusters it into labeled communities, and writes JSON, HTML, and Markdown reports.
+
 import sys
 import os
 import json
@@ -11,7 +15,9 @@ from graphify.analyze import god_nodes, surprising_connections, suggest_question
 from graphify.report import generate
 from graphify.export import to_json, to_html
 
+# Entry point: runs detection, extraction, clustering, labeling, and report export into graphify-out/.
 def main():
+    # Resolve the repository root and ensure the output directory exists.
     root = Path('.').resolve()
     out_dir = root / 'graphify-out'
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -21,9 +27,11 @@ def main():
     (out_dir / '.graphify_root').write_text(str(root), encoding='utf-8')
 
     print(f"[Graphify] Scanning root: {root}")
+    # Detect project file categories and persist the detection snapshot for debugging.
     detection = detect(root)
     (out_dir / '.graphify_detect.json').write_text(json.dumps(detection, ensure_ascii=False, indent=2), encoding='utf-8')
 
+    # Expand detected code directories into individual files using Graphify's collector.
     code_files = []
     for f in detection.get('files', {}).get('code', []):
         p = Path(f)
@@ -35,6 +43,7 @@ def main():
     print(f"[Graphify] Detected {len(code_files)} code files")
 
     # AST extraction
+    # Fall back to an empty AST result when the scan found no code files.
     if code_files:
         ast_result = extract(code_files, cache_root=root, root=root)
     else:
@@ -48,6 +57,7 @@ def main():
     semantic_nodes = []
     semantic_edges = []
 
+    # Represent each detected documentation file as a semantic node linked to the landing page.
     for df in doc_files:
         p = Path(df)
         node_id = f"doc:{p.name}"
@@ -78,6 +88,7 @@ def main():
     (out_dir / '.graphify_semantic.json').write_text(json.dumps(sem_result, ensure_ascii=False, indent=2), encoding='utf-8')
 
     # Merge AST + Semantic
+    # Deduplicate nodes by id so semantic documentation nodes do not override AST nodes.
     seen_ids = set()
     merged_nodes = []
     for n in ast_result['nodes']:
@@ -101,11 +112,13 @@ def main():
     print(f"[Graphify] Merged total: {len(merged_nodes)} nodes, {len(merged_edges)} edges")
 
     # Build Graph
+    # An empty graph cannot be clustered, so stop early with a non-zero exit code.
     G = build_from_json(merged, root=str(root), directed=False)
     if G.number_of_nodes() == 0:
         print("[Graphify] Error: Graph has 0 nodes")
         sys.exit(1)
 
+    # Cluster communities and compute cohesion, hub, and cross-community surprise metrics.
     communities = cluster(G)
     cohesion = score_all(G, communities)
     gods = god_nodes(G)
@@ -130,6 +143,7 @@ def main():
         else:
             labels[cid] = f"Architecture Core Cluster {cid}"
 
+    # Derive suggested inspection questions from the labeled graph.
     questions = suggest_questions(G, communities, labels)
 
     # Save graph.json with community labels
@@ -145,13 +159,16 @@ def main():
     (out_dir / '.graphify_labels.json').write_text(json.dumps({str(k): v for k, v in labels.items()}, ensure_ascii=False, indent=2), encoding='utf-8')
 
     # Generate interactive HTML visualization
+    # HTML export is optional; log the failure but keep the CLI exit status successful.
     try:
         to_html(G, communities, str(out_dir / 'graph.html'), community_labels=labels)
         print(f"[Graphify] graph.html generated successfully at {out_dir / 'graph.html'}")
     except Exception as e:
         print(f"[Graphify] Notice on HTML export: {e}")
 
+    # Final summary line for CLI users.
     print(f"[Graphify] Complete: {G.number_of_nodes()} nodes, {G.number_of_edges()} edges, {len(communities)} communities.")
 
+# Run the pipeline only when executed as a script.
 if __name__ == '__main__':
     main()
